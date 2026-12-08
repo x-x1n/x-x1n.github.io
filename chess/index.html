@@ -906,7 +906,6 @@
       };
       probe.src = imgSrc;
     }
-    ];
 
     class SoundFX {
       constructor() {
@@ -1293,6 +1292,8 @@
     function confirmThreePawnPromotion(targetType) {
       triggerRandomThreePawnPromotion();
     }
+
+    function performStageFreeUndo() {
       if (state.stageUndoUsed) {
         toast('本关已使用过 1 次免费悔棋容错');
         return;
