@@ -1,0 +1,2863 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>残阵升变 (Remnant Promotion) · 象棋自走残局原型</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=JetBrains+Mono:wght@500;700;800&family=Tiny5&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-obsidian: #0a0d14;
+      --panel-surface: #121723;
+      --neon-lime: #dffe78;
+      --electric-cyan: #22d3ee;
+      --crimson-alert: #ff3b5c;
+      --crimson-dim: rgba(255, 59, 92, 0.22);
+      --gold-accent: #fbbf24;
+      --font-zh: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-en: 'Tiny5', monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: var(--font-zh);
+      background-color: var(--bg-obsidian);
+      background-image:
+        radial-gradient(circle at 12% 10%, rgba(223, 254, 120, 0.08), transparent 32%),
+        radial-gradient(circle at 88% 85%, rgba(34, 211, 238, 0.08), transparent 34%),
+        linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 28px 28px, 28px 28px;
+      color: #f1f5f9;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    body.lang-en {
+      font-family: var(--font-en);
+      letter-spacing: 0.04em;
+    }
+
+    body.lang-en .font-mono-tech {
+      font-family: var(--font-en);
+    }
+
+    img.pixel-art {
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .board-cell {
+      aspect-ratio: 1 / 1;
+      border-radius: 0.75rem;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+    }
+
+    .board-cell.light-sq {
+      background-color: #171e2e;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+    }
+
+    .board-cell.dark-sq {
+      background-color: #101521;
+      border: 1px solid rgba(71, 85, 105, 0.35);
+    }
+
+    .board-cell.valid-move {
+      border-color: var(--neon-lime) !important;
+      box-shadow: inset 0 0 14px rgba(223, 254, 120, 0.28), 0 0 10px rgba(223, 254, 120, 0.2);
+      cursor: pointer;
+    }
+
+    .board-cell.valid-move::after {
+      content: '';
+      width: 11px;
+      height: 11px;
+      border-radius: 9999px;
+      background-color: var(--neon-lime);
+      box-shadow: 0 0 8px var(--neon-lime);
+    }
+
+    .board-cell.valid-capture {
+      border-color: #ff3b5c !important;
+      box-shadow: inset 0 0 16px rgba(255, 59, 92, 0.4), 0 0 12px rgba(255, 59, 92, 0.3);
+      cursor: pointer;
+    }
+
+    .board-cell.deploy-target {
+      border-color: var(--electric-cyan) !important;
+      background-color: rgba(34, 211, 238, 0.16) !important;
+      cursor: pointer;
+    }
+
+    .board-cell.danger-cell {
+      background-color: var(--crimson-dim) !important;
+      border-color: rgba(255, 59, 92, 0.75) !important;
+      animation: dangerPulse 1.15s infinite ease-in-out;
+    }
+
+    .board-cell.threatened-ally-cell {
+      background-color: rgba(255, 59, 92, 0.28) !important;
+      border-color: #ff3b5c !important;
+      box-shadow: inset 0 0 18px rgba(255, 59, 92, 0.65), 0 0 12px rgba(255, 59, 92, 0.45);
+      animation: dangerPulse 1s infinite ease-in-out;
+    }
+
+    .board-cell.castle-target {
+      border-color: #38bdf8 !important;
+      box-shadow: inset 0 0 14px rgba(56, 189, 248, 0.4), 0 0 12px rgba(56, 189, 248, 0.35);
+      cursor: pointer;
+    }
+
+    .board-cell.field-crosshair {
+      box-shadow: inset 0 0 12px rgba(34, 211, 238, 0.22);
+    }
+
+    .board-cell.field-aegis-rank {
+      border-bottom: 2px solid rgba(251, 191, 36, 0.65) !important;
+    }
+
+    .board-cell.field-quicksand {
+      background-image: repeating-linear-gradient(
+        45deg,
+        rgba(245, 158, 11, 0.1),
+        rgba(245, 158, 11, 0.1) 6px,
+        transparent 6px,
+        transparent 12px
+      );
+    }
+
+    .board-cell.snare-trap::before {
+      content: '⚡';
+      position: absolute;
+      top: 3px;
+      right: 5px;
+      font-size: 10px;
+      color: #38bdf8;
+    }
+
+    @keyframes dangerPulse {
+      0%, 100% { box-shadow: inset 0 0 8px rgba(255, 59, 92, 0.35); }
+      50% { box-shadow: inset 0 0 18px rgba(255, 59, 92, 0.72); }
+    }
+
+    @keyframes enemySpawnIn {
+      0% { transform: scale(0.25) translateY(-18px); opacity: 0; }
+      70% { transform: scale(1.1) translateY(0); opacity: 1; }
+      100% { transform: scale(1) translateY(0); opacity: 1; }
+    }
+
+    .enemy-spawn-anim {
+      animation: enemySpawnIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    .piece-token {
+      width: 82%;
+      height: 82%;
+      border-radius: 0.75rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      z-index: 10;
+      will-change: transform;
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.15s ease;
+    }
+
+    .piece-player {
+      background: linear-gradient(145deg, #f8fafc, #cbd5e1);
+      color: #090d16;
+      border: 2px solid #ffffff;
+      box-shadow: 0 5px 14px rgba(0, 0, 0, 0.55);
+      cursor: pointer;
+    }
+
+    .piece-player.selected {
+      background: linear-gradient(145deg, #ecfccb, #dffe78);
+      border-color: #ffffff;
+      transform: scale(1.06);
+      box-shadow: 0 0 18px rgba(223, 254, 120, 0.85);
+    }
+
+    .piece-player.protected-aegis {
+      box-shadow: 0 0 0 2px #fbbf24, 0 0 14px rgba(251, 191, 36, 0.65);
+    }
+
+    .piece-enemy {
+      background: linear-gradient(145deg, #2b1320, #160911);
+      color: #fecdd3;
+      border: 2px solid #f43f5e;
+      box-shadow: 0 5px 14px rgba(244, 63, 94, 0.28);
+    }
+
+    .piece-boss {
+      background: linear-gradient(145deg, #581c87, #1e1b4b);
+      color: #fef08a;
+      border: 2px solid #facc15;
+      box-shadow: 0 0 18px rgba(250, 204, 21, 0.55);
+    }
+
+    .modal-backdrop {
+      background: rgba(6, 9, 16, 0.85);
+      backdrop-filter: blur(8px);
+    }
+
+    .float-dmg {
+      position: fixed;
+      pointer-events: none;
+      z-index: 80;
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 800;
+      animation: floatUp 0.9s ease-out forwards;
+    }
+
+    @keyframes floatUp {
+      0% { opacity: 1; transform: translateY(0) scale(0.95); }
+      100% { opacity: 0; transform: translateY(-34px) scale(1.12); }
+    }
+  </style>
+</head>
+<body class="p-2.5 sm:p-5">
+  <!-- 主菜单界面 -->
+  <section id="mainMenuScreen" class="min-h-[88vh] flex items-center justify-center p-4">
+    <div class="w-full max-w-xl bg-[#111622]/95 border-2 border-slate-800 rounded-3xl p-6 sm:p-8 text-center space-y-6 shadow-2xl">
+      <!-- 标题图片槽位（放置 ./assets/ui/title_logo.png 后自动显示；未放图时展示占位框） -->
+      <div class="space-y-2">
+        <div id="menuTitleImageWrap" class="mx-auto max-w-md min-h-[112px] flex items-center justify-center rounded-2xl border border-dashed border-cyan-500/40 bg-slate-950/70 p-3">
+          <img
+            id="menuTitleImg"
+            src="./assets/ui/title_logo.png"
+            alt="Title Logo"
+            class="pixel-art max-h-28 w-auto object-contain hidden"
+            onload="this.classList.remove('hidden'); document.getElementById('menuTitleFallback').classList.add('hidden');"
+            onerror="this.classList.add('hidden'); document.getElementById('menuTitleFallback').classList.remove('hidden');"
+          />
+          <div id="menuTitleFallback" class="space-y-1">
+            <div data-i18n="titlePlaceholderTag" class="font-mono-tech text-[11px] text-cyan-300">[TITLE ART SLOT · ./assets/ui/title_logo.png]</div>
+            <div data-i18n="gameTitleText" class="text-2xl sm:text-3xl font-black text-white tracking-wider">残阵升变</div>
+          </div>
+        </div>
+        <p data-i18n="menuSubtitle" class="text-xs sm:text-sm text-slate-400">永久损毁 · 棋组联动 · 战术卡牌残局原型</p>
+      </div>
+
+      <!-- 主菜单按钮：开始游戏、设置、制作名单 -->
+      <div class="flex flex-col gap-3 max-w-xs mx-auto">
+        <button id="startGameBtn" type="button" data-i18n="btnStartGame" class="w-full py-3.5 px-5 rounded-2xl bg-[#dffe78] hover:bg-lime-300 text-slate-950 font-black text-base transition shadow-lg cursor-pointer">
+          开始游戏
+        </button>
+        <button id="openSettingsBtn" type="button" data-i18n="btnSettings" class="w-full py-3 px-5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-cyan-200 border border-cyan-500/40 font-bold text-sm transition cursor-pointer">
+          设置
+        </button>
+        <button id="openCreditsBtn" type="button" data-i18n="btnCredits" class="w-full py-3 px-5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 font-bold text-sm transition cursor-pointer">
+          制作名单
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 设置二级菜单 -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-50 modal-backdrop items-center justify-center p-4">
+    <div class="bg-[#111622] border border-cyan-500/40 rounded-3xl max-w-md w-full p-5 sm:p-6 space-y-5 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h2 data-i18n="settingsTitle" class="text-lg font-black text-white">设置</h2>
+        <button id="closeSettingsBtn" type="button" data-i18n="btnClose" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer">
+          关闭
+        </button>
+      </div>
+
+      <div class="space-y-2">
+        <label for="languageSelect" data-i18n="langLabel" class="block text-xs font-bold text-cyan-200">语言 / Language</label>
+        <select id="languageSelect" class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400 cursor-pointer">
+          <option value="zh">简体中文（暂留空，待后续填入）</option>
+          <option value="en">English (Tiny5 Pixel Font)</option>
+        </select>
+        <p data-i18n="langHint" class="text-[11px] text-slate-400">当前中文文案保持留空状态；切换至 English 将启用 Tiny5 像素字体与英文界面。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 制作名单二级菜单 -->
+  <div id="creditsModal" class="hidden fixed inset-0 z-50 modal-backdrop items-center justify-center p-4">
+    <div class="bg-[#111622] border border-slate-700 rounded-3xl max-w-md w-full p-5 sm:p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h2 data-i18n="creditsTitle" class="text-lg font-black text-white">制作名单</h2>
+        <button id="closeCreditsBtn" type="button" data-i18n="btnClose" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer">
+          关闭
+        </button>
+      </div>
+      <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 space-y-2 text-xs sm:text-sm text-slate-300">
+        <p data-i18n="creditLine1">制作名单占位文本：策划 / 程序 / 像素美术 · 残阵升变开发组</p>
+        <p data-i18n="creditLine2">占位说明：后续可在此补充人员名单、致谢与版本信息。</p>
+        <p data-i18n="creditLine3">感谢游玩本次残局原型测试。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 战斗主界面（点击“开始游戏”后显示） -->
+  <div id="gameScreen" class="hidden max-w-7xl mx-auto space-y-3 sm:space-y-4">
+    <!-- 顶部状态与规则入口 -->
+    <header class="bg-[#111622]/95 border border-slate-800 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xl">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-[#dffe78] to-cyan-400 text-slate-950 font-black flex items-center justify-center text-lg shadow">
+          残
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-black tracking-tight text-white">残阵升变</h1>
+            <span class="font-mono-tech text-[11px] px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/35">PERMADEATH · CHESS AUTOBATTLER</span>
+          </div>
+          <p class="text-[11px] sm:text-xs text-slate-400">阵亡棋子永久损毁 · 凑齐组合改写棋盘法则 · 拖放场地/强化牌改变战局</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
+        <div class="bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-1.5 text-center">
+          <div class="text-[10px] font-mono-tech text-slate-400">关卡</div>
+          <div id="roundDisplay" class="font-mono-tech text-xs sm:text-sm font-extrabold text-cyan-300">第 1 / 5 关</div>
+        </div>
+        <div class="bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-1.5 text-center">
+          <div class="text-[10px] font-mono-tech text-slate-400">当前回合</div>
+          <div id="turnDisplay" class="font-mono-tech text-xs sm:text-sm font-extrabold text-slate-200">T1</div>
+        </div>
+        <div class="bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-1.5 text-center">
+          <div class="text-[10px] font-mono-tech text-slate-400">棋魂</div>
+          <div id="goldDisplay" class="font-mono-tech text-xs sm:text-sm font-extrabold text-amber-300">7 魂</div>
+        </div>
+        <div class="bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-1.5 text-center">
+          <div class="text-[10px] font-mono-tech text-slate-400">永久损毁</div>
+          <div id="graveCountDisplay" class="font-mono-tech text-xs sm:text-sm font-extrabold text-rose-400">0 子</div>
+        </div>
+
+        <button id="openRulesBtn" type="button" class="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-400/40 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer">
+          <span>📜</span>
+          <span>联动图鉴</span>
+        </button>
+        <button id="muteBtn" type="button" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs transition cursor-pointer">
+          🔊 音效开
+        </button>
+        <button id="undoBtn" type="button" class="px-2.5 py-1.5 rounded-xl bg-amber-950/80 hover:bg-amber-900 text-amber-200 border border-amber-500/40 text-xs font-mono-tech transition cursor-pointer">
+          ↩ 悔棋(测)
+        </button>
+        <button id="skipStageBtn" type="button" class="px-2.5 py-1.5 rounded-xl bg-indigo-950/80 hover:bg-indigo-900 text-indigo-200 border border-indigo-500/40 text-xs font-mono-tech transition cursor-pointer">
+          ⏭ 跳关(测)
+        </button>
+        <button id="restartBtn" type="button" class="px-2.5 py-1.5 rounded-xl bg-rose-950/80 hover:bg-rose-900 text-rose-200 border border-rose-500/40 text-xs transition cursor-pointer">
+          重开
+        </button>
+        <button id="backToMenuBtn" type="button" data-i18n="btnMenu" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs transition cursor-pointer">
+          主菜单
+        </button>
+      </div>
+    </header>
+
+    <!-- 主布局：左侧棋盘 + 动态凑牌按钮 + 结束按钮，右侧 被动卡/主动卡 + 永久损毁墓地 -->
+    <main class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <section class="lg:col-span-7 bg-[#111622]/95 border border-slate-800 rounded-2xl p-3 sm:p-5 space-y-4 shadow-xl">
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-900/80 border border-slate-800/90 rounded-xl px-3 py-2">
+          <div class="flex items-center gap-2 text-xs sm:text-sm">
+            <span id="phaseBadge" class="px-2 py-0.5 rounded font-mono-tech font-bold bg-[#dffe78] text-slate-950">指挥阶段</span>
+            <span id="phaseHint" class="text-slate-200 font-medium">点击己方棋子走棋吃子；阵亡棋子永久损毁</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="xqSetBadge" class="font-mono-tech text-[11px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-400/30">棋组: 国际象棋</span>
+            <span id="apBadge" class="font-mono-tech text-xs text-[#dffe78] font-bold">行动点: 2 / 2</span>
+          </div>
+        </div>
+
+        <!-- 动态棋盘容器（常规 6×6，第 5 关 Boss 切换为 9×9） -->
+        <div class="max-w-[520px] mx-auto w-full">
+          <div id="boardGrid" class="grid grid-cols-6 gap-1.5 sm:gap-2 p-2 sm:p-2.5 rounded-2xl bg-[#0b0f18] border border-slate-800 shadow-inner"></div>
+        </div>
+
+        <!-- “结束”按钮旁动态凑牌按钮（场上 0 个不显示；>=1 个灰显；凑齐亮色） -->
+        <div class="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+          <div id="dynamicSynergyBar" class="flex flex-wrap items-center gap-2"></div>
+
+          <button id="endCombatTurnBtn" type="button" class="ml-auto px-4 py-2.5 rounded-xl bg-[#dffe78] hover:bg-lime-300 text-slate-950 font-black text-xs sm:text-sm transition flex items-center gap-2 shadow cursor-pointer">
+            <span>结束本回合</span>
+            <span class="font-mono-tech text-[11px]">己方+AI →</span>
+          </button>
+        </div>
+
+        <!-- 备战席（第 5 关 Boss 战会将场上棋子收回备战席重新布置） -->
+        <div class="bg-[#0c101a] border border-slate-800 rounded-2xl p-3 space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <span id="benchGuideLabel" class="font-mono-tech font-bold text-slate-300">备战席（不限数量 · 点击备战棋子后点棋盘己方半场空位上阵）</span>
+            <span id="benchCountLabel" class="font-mono-tech text-slate-400">0 枚</span>
+          </div>
+          <div id="benchSlots" class="grid grid-cols-4 sm:grid-cols-6 gap-2 min-h-[56px]"></div>
+        </div>
+      </section>
+
+      <!-- 右侧栏：被动卡牌槽（最多3张，够3张需销毁1张再获新牌） + 主动场地/Buff卡牌 + 永久损毁名单 -->
+      <aside class="lg:col-span-5 space-y-3 sm:space-y-4">
+        <div class="bg-[#111622]/95 border border-purple-500/35 rounded-2xl p-3.5 sm:p-4 space-y-2.5 shadow-xl">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-extrabold text-purple-200 flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-purple-400"></span>
+              被动卡牌（上限3张 · 够3张需先销毁1张再获新牌）
+            </h2>
+            <span id="passiveCountLabel" class="font-mono-tech text-[11px] text-purple-300">0 / 3</span>
+          </div>
+          <div id="passiveCardHand" class="grid grid-cols-1 sm:grid-cols-3 gap-2 min-h-[78px]"></div>
+        </div>
+
+        <div class="bg-[#111622]/95 border border-cyan-500/35 rounded-2xl p-3.5 sm:p-4 space-y-3 shadow-xl">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-extrabold text-cyan-200 flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+              战术手牌（拖动或点击到棋盘格子释放）
+            </h2>
+            <span id="cardCountLabel" class="font-mono-tech text-xs text-slate-400">0 / 5 张</span>
+          </div>
+          <p id="cardUsageHint" class="text-xs text-slate-400">
+            场地牌改变格子规则（含传送门与次数消耗）；强化牌直接赋予单枚己方棋子新能力。
+          </p>
+          <div id="playerCardHand" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 min-h-[96px]"></div>
+        </div>
+
+        <div class="bg-[#111622]/95 border border-rose-500/30 rounded-2xl p-3.5 sm:p-4 space-y-2.5 shadow-xl">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-extrabold text-rose-200 flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+              永久损毁名单（本局不可复活）
+            </h2>
+            <span class="font-mono-tech text-[11px] text-rose-300">PERMADEATH</span>
+          </div>
+          <div id="graveyardList" class="flex flex-wrap gap-1.5 min-h-[40px] max-h-[160px] overflow-y-auto text-xs text-slate-400">
+            暂无阵亡棋子
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- 新关卡自动消失提示窗 -->
+  <div id="stageBannerModal" class="hidden fixed inset-0 z-50 pointer-events-none items-center justify-center p-4">
+    <div class="bg-[#0d1322]/95 border-2 border-[#dffe78] rounded-3xl px-8 py-6 text-center shadow-2xl max-w-md w-full space-y-2">
+      <div id="stageBannerSub" class="font-mono-tech text-xs tracking-widest uppercase text-cyan-300">STAGE INBOUND</div>
+      <h2 id="stageBannerTitle" class="text-2xl sm:text-3xl font-black text-white">第 1 关 · 试探前哨</h2>
+      <p id="stageBannerDesc" class="text-xs sm:text-sm text-slate-300">敌军正在列阵进场，歼灭全部敌军以开启战后商店</p>
+    </div>
+  </div>
+
+  <!-- 联动规则二级界面（弹窗） -->
+  <div id="rulesModal" class="hidden fixed inset-0 z-50 modal-backdrop items-center justify-center p-4">
+    <div class="bg-[#111622] border border-cyan-500/40 rounded-3xl max-w-2xl w-full p-5 sm:p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div>
+          <span class="font-mono-tech text-xs text-cyan-300">EXTERNAL SYNERGY CODEX</span>
+          <h2 class="text-xl font-black text-white">棋组外部规则联动图鉴</h2>
+        </div>
+        <button id="closeRulesBtn" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer">
+          关闭 ✕
+        </button>
+      </div>
+      <p class="text-xs text-slate-300 leading-relaxed">
+        凑齐棋组后<strong>不直接增加棋子基础属性</strong>，而是改写棋盘规则或触发跨棋子空间联动；一旦核心棋子阵亡永久失去，对应联动立即失效。
+      </p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-3.5 space-y-1.5">
+          <div class="font-bold text-amber-300 text-sm">♟️ 3 兵 · 升变转化</div>
+          <p class="text-slate-300">场上或备战席累计 3 个【兵】时，消耗 3 兵直接升变为 1 枚当前已解锁棋子池中的随机高阶棋子。</p>
+        </div>
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-3.5 space-y-1.5">
+          <div class="font-bold text-cyan-300 text-sm">♜ 2 车 · 4×4协击补位</div>
+          <p class="text-slate-300">2 车处于同一 4×4 范围内时，一车吃子后，另一车自动瞬移补位至被吃子格（每回合限 1 次）。</p>
+        </div>
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-3.5 space-y-1.5">
+          <div class="font-bold text-sky-300 text-sm">♚♜ 王车易位 · 2×3换位</div>
+          <p class="text-slate-300">【王】与【车】处于同一 2×3（横3竖2）范围内时，选中王或车可点击蓝色目标格不消耗行动点互换位置（每回合限 1 次）。</p>
+        </div>
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-3.5 space-y-1.5">
+          <div class="font-bold text-lime-300 text-sm">♞ 2 马 · 跃迁绊马坑</div>
+          <p class="text-slate-300">场上拥有 ≥2 匹【马】时，顶部按钮可耗 1 行动点在任意空位布设绊马坑，使踩入敌棋定身 1 回合。</p>
+        </div>
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-3.5 space-y-1.5">
+          <div class="font-bold text-amber-200 text-sm">♝ 2 象 · 斜线折光庇护</div>
+          <p class="text-slate-300">场上拥有 ≥2 枚【象】时，处于两象斜线上的己方棋子首次受致命攻击时免死并弹退敌棋（每回合限 1 次）。</p>
+        </div>
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-3.5 space-y-1.5">
+          <div class="font-bold text-rose-300 text-sm">🧨 中国象棋 ≥3枚 · 纵横炮垒</div>
+          <p class="text-slate-300">场上至少存在 3 枚中国象棋单位（炮/将/象）时，回合结算对同排/同列首个敌棋造成定身压制。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 关卡结束商店弹窗 -->
+  <div id="shopModal" class="hidden fixed inset-0 z-50 modal-backdrop items-center justify-center p-4">
+    <div class="bg-[#111622] border border-slate-700 rounded-3xl max-w-3xl w-full p-5 sm:p-6 space-y-5 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+        <div>
+          <span class="font-mono-tech text-xs text-[#dffe78]">STAGE CLEARED · POST-BATTLE MARKET</span>
+          <h2 id="shopTitle" class="text-xl sm:text-2xl font-black text-white">第 1 关全歼胜利 · 整备商店</h2>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="shopGoldBadge" class="font-mono-tech text-sm font-extrabold px-3 py-1 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-400/40">可用棋魂: 7</span>
+          <button id="rerollShopBtn" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 border border-slate-700 cursor-pointer">
+            刷新商店 (1魂)
+          </button>
+        </div>
+      </div>
+
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-mono-tech uppercase tracking-wider text-slate-300">1. 招募棋子（补充永久损毁兵力或凑组合 · 价格高昂请谨慎分配）</h3>
+          <span class="text-[11px] text-slate-400">购入备战席（不限数量）</span>
+        </div>
+        <div id="shopPieceGrid" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
+      </div>
+
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-mono-tech uppercase tracking-wider text-cyan-300">2. 购买战术牌 / 被动与棋组牌（同池随机刷新 · 解锁后入轮换）</h3>
+          <span class="text-[11px] text-slate-400">被动最多3张，够3张需销毁1张再获新牌</span>
+        </div>
+        <div id="shopCardGrid" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
+      </div>
+
+      <div class="flex justify-end pt-2 border-t border-slate-800">
+        <button id="confirmNextRoundBtn" type="button" class="w-full sm:w-auto px-6 py-3 rounded-xl bg-[#dffe78] hover:bg-lime-300 text-slate-950 font-black text-sm transition cursor-pointer">
+          整备完毕，进入下一关 →
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 结局弹窗 -->
+  <div id="endModal" class="hidden fixed inset-0 z-50 modal-backdrop items-center justify-center p-4">
+    <div class="bg-[#111622] border border-slate-700 rounded-3xl max-w-md w-full p-6 text-center space-y-4 shadow-2xl">
+      <div id="endIcon" class="text-5xl">🏆</div>
+      <h2 id="endTitle" class="text-2xl font-black text-white">Demo 通关！</h2>
+      <p id="endDesc" class="text-sm text-slate-300">你击杀了第 5 关 9×9 Boss 渊王，顺利完成本次残局 Demo！</p>
+      <div id="endStats" class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 font-mono-tech text-xs text-slate-300"></div>
+      <button id="playAgainBtn" type="button" class="w-full py-3 rounded-xl bg-[#dffe78] hover:bg-lime-300 text-slate-950 font-black text-sm cursor-pointer">
+        重新开启一局
+      </button>
+    </div>
+  </div>
+
+  <div id="toastBox" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none"></div>
+
+  <script>
+    const MAX_ROUNDS = 5;
+    const MAX_AP = 2;
+    const MAX_CARDS = 5;
+    const MAX_PASSIVE_CARDS = 3;
+
+    const PIECE_META = {
+      king:      { name: '王', glyph: '♚', cost: 99, set: 'western', desc: '核心主帅，阵亡即本局失败' },
+      pawn:      { name: '兵', glyph: '♟', cost: 4,  set: 'western', desc: '向前走1格斜吃；凑3兵升变' },
+      knight:    { name: '马', glyph: '♞', cost: 8,  set: 'western', desc: '日字跳跃；2马可布绊马坑' },
+      bishop:    { name: '象', glyph: '♝', cost: 8,  set: 'western', desc: '斜线机动；2象斜线免死庇护' },
+      rook:      { name: '车', glyph: '♜', cost: 11, set: 'western', desc: '直线冲锋；2车协击 / 王车易位' },
+      queen:     { name: '后', glyph: '♛', cost: 16, set: 'western', desc: '八向全能；赋予友军借用后步' },
+      xq_cannon: { name: '炮', glyph: '炮', cost: 9,  set: 'xiangqi', desc: '中国象棋：直线走子，隔1子炮打敌棋' },
+      xq_general:{ name: '将', glyph: '将', cost: 10, set: 'xiangqi', desc: '中国象棋：上下左右走1格并震慑邻格' },
+      xq_advisor:{ name: '象', glyph: '相', cost: 8,  set: 'xiangqi', desc: '中国象棋：走田字格越障机动' }
+    };
+
+    const ENEMY_META = {
+      pawn:      { name: '黑兵', glyph: '♟', bounty: 2 },
+      knight:    { name: '黑马', glyph: '♞', bounty: 3 },
+      bishop:    { name: '黑象', glyph: '♝', bounty: 3 },
+      rook:      { name: '黑车', glyph: '♜', bounty: 4 },
+      queen:     { name: '黑后', glyph: '♛', bounty: 5 },
+      boss_king: { name: '渊王', glyph: '♔', bounty: 12 }
+    };
+
+    const UNIFIED_CARD_POOL = [
+      {
+        id: 'set_xiangqi',
+        kind: 'passive',
+        isSetUnlock: true,
+        unlockSet: 'xiangqi',
+        name: '棋组·中国象棋',
+        tag: '被动 · 棋组解锁',
+        cost: 7,
+        desc: '【被动】解锁【炮】【将】【相】加入招募与升变池，并将【楚河汉界】加入战术牌轮换'
+      },
+      {
+        id: 'passive_soul_refund',
+        kind: 'passive',
+        name: '被动·残魂回响',
+        tag: '被动 · 全局规则',
+        cost: 6,
+        desc: '【被动】每当己方非王棋子永久阵亡时，立即返还 2 点棋魂作为抚恤'
+      },
+      {
+        id: 'passive_tactical_ap',
+        kind: 'passive',
+        name: '被动·急行军令',
+        tag: '被动 · 全局规则',
+        cost: 7,
+        desc: '【被动】每逢偶数回合（T2、T4…），本回合初始行动点额外 +1'
+      },
+      {
+        id: 'terrain_portal',
+        kind: 'terrain',
+        name: '传送门信标',
+        tag: '场地牌 · 2次充能',
+        cost: 5,
+        desc: '依次点选2个空格建立双向传送门（共可用2次），己方棋子踩入立即瞬移至另一端'
+      },
+      {
+        id: 'terrain_sanctuary',
+        kind: 'terrain',
+        name: '圣域壁垒格',
+        tag: '场地牌 · 永久地形',
+        cost: 5,
+        desc: '将1个空格变为永久圣域：站在其上的己方棋子首次受击免死并退回邻格'
+      },
+      {
+        id: 'terrain_quicksand',
+        kind: 'terrain',
+        name: '流沙陷阱格',
+        tag: '场地牌 · 触发1次',
+        cost: 4,
+        desc: '在1个空格埋设流沙：敌方棋子踩入立即定身2回合，触发1次后地形消失'
+      },
+      {
+        id: 'terrain_spike',
+        kind: 'terrain',
+        name: '穿甲地刺阵',
+        tag: '场地牌 · 触发1次',
+        cost: 6,
+        desc: '在1个空格布置地刺：首个踏入该格的非Boss敌方棋子直接阵亡（触发1次消失）'
+      },
+      {
+        id: 'buff_extra_life',
+        kind: 'buff',
+        name: '不灭魂印',
+        tag: '棋子强化 · 保命',
+        cost: 6,
+        desc: '拖放至任意己方棋子：赋予1条额外生命，被吃掉时抵消永久阵亡并退回原位'
+      },
+      {
+        id: 'buff_swift_stride',
+        kind: 'buff',
+        name: '疾风靴印',
+        tag: '棋子强化 · 机动',
+        cost: 5,
+        desc: '拖放至任意己方棋子：该棋子所有直线/斜线移动最大距离 +2 格'
+      },
+      {
+        id: 'buff_knight_leap',
+        kind: 'buff',
+        name: '腾跃马刺',
+        tag: '棋子强化 · 走法',
+        cost: 6,
+        desc: '拖放至任意己方棋子：永久额外获得国际象棋【马】的日字跳跃走法'
+      },
+      {
+        id: 'buff_shock_capture',
+        kind: 'buff',
+        name: '震荡战锤',
+        tag: '棋子强化 · 吃子',
+        cost: 6,
+        desc: '拖放至任意己方棋子：吃子时同时震杀落点左右两侧相邻的普通敌方棋子'
+      },
+      {
+        id: 'card_chuhe_hanjie',
+        kind: 'terrain',
+        requiresSet: 'xiangqi',
+        name: '楚河汉界',
+        tag: '中国象棋 · 专属场地',
+        cost: 5,
+        desc: '拖放至棋盘任意格激活楚河汉界：双方兵/卒越过中线后解锁横走1格能力'
+      }
+    ];
+
+    class SoundFX {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+      }
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+      }
+      tone(freq, type = 'sine', dur = 0.1, gainVal = 0.08, delay = 0) {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const t = this.ctx.currentTime + delay;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(gainVal, t + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + dur + 0.02);
+      }
+      select() { this.tone(540, 'triangle', 0.06, 0.05); }
+      move() { this.tone(310, 'sine', 0.09, 0.08); }
+      capture() {
+        this.tone(220, 'sawtooth', 0.12, 0.09);
+        this.tone(440, 'triangle', 0.14, 0.08, 0.05);
+      }
+      synergy() {
+        [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 'triangle', 0.22, 0.08, i * 0.05));
+      }
+      permadeath() {
+        this.tone(175, 'sawtooth', 0.26, 0.11);
+        this.tone(125, 'sine', 0.34, 0.11, 0.08);
+      }
+      buy() {
+        this.tone(660, 'sine', 0.08, 0.07);
+        this.tone(880, 'sine', 0.12, 0.07, 0.06);
+      }
+    }
+
+    const sfx = new SoundFX();
+
+    const state = {
+      lang: 'zh', // 'zh' 留空占位 | 'en' 启用 Tiny5 与英文翻译
+      round: 1,
+      turn: 1,
+      gold: 7,
+      kills: 0,
+      ap: MAX_AP,
+      seq: 1,
+      rerollCount: 0,
+      phase: 'combat', // combat | animating | shop | ended
+      subMode: 'normal', // normal | relay_select | relay_move | snare_place
+      selectedPieceId: null,
+      selectedBenchIdx: null,
+      selectedCardId: null,
+      relayTargetPieceId: null,
+      portalPending: null,
+      pendingPassiveCard: null,
+      pendingAnim: null,
+      spawnedEnemyIds: new Set(),
+      chuHeHanJieActive: false,
+      rookAssistUsedThisTurn: false,
+      bishopProtectUsedThisTurn: false,
+      castlingUsedThisTurn: false,
+      undoStack: [],
+      unlockedSets: ['western'],
+      passiveCards: [],
+      playerPieces: [],
+      bench: [],
+      graveyard: [],
+      enemies: [],
+      snares: [],
+      terrainTiles: [],
+      ownedCards: [],
+      shopOffers: [],
+      cardShopOffers: []
+    };
+
+    const I18N = {
+      zh: {
+        titlePlaceholderTag: '',
+        gameTitleText: '',
+        menuSubtitle: '',
+        btnStartGame: '',
+        btnSettings: '',
+        btnCredits: '',
+        settingsTitle: '',
+        langLabel: '',
+        langHint: '',
+        creditsTitle: '',
+        creditLine1: '',
+        creditLine2: '',
+        creditLine3: '',
+        btnClose: '',
+        btnMenu: ''
+      },
+      en: {
+        titlePlaceholderTag: '[TITLE ART SLOT · ./assets/ui/title_logo.png]',
+        gameTitleText: 'REMNANT PROMOTION',
+        menuSubtitle: 'Permadeath · Set Synergies · Tactical Chess Prototype',
+        btnStartGame: 'START GAME',
+        btnSettings: 'SETTINGS',
+        btnCredits: 'CREDITS',
+        settingsTitle: 'SETTINGS',
+        langLabel: 'LANGUAGE',
+        langHint: 'Chinese is currently left blank; English uses the Tiny5 pixel font.',
+        creditsTitle: 'CREDITS',
+        creditLine1: 'Placeholder Credits: Design / Code / Pixel Art - Remnant Team',
+        creditLine2: 'Placeholder Note: Add full team credits and acknowledgements here.',
+        creditLine3: 'Thank you for playing this prototype.',
+        btnClose: 'CLOSE',
+        btnMenu: 'MENU'
+      }
+    };
+
+    function applyLanguage(langCode) {
+      state.lang = langCode === 'en' ? 'en' : 'zh';
+      document.body.classList.toggle('lang-en', state.lang === 'en');
+      const selectEl = document.getElementById('languageSelect');
+      if (selectEl) selectEl.value = state.lang;
+
+      const dict = I18N[state.lang] || I18N.zh;
+      document.querySelectorAll('[data-i18n]').forEach((node) => {
+        const key = node.getAttribute('data-i18n');
+        if (Object.prototype.hasOwnProperty.call(dict, key)) {
+          node.textContent = dict[key];
+        }
+      });
+
+      if (state.lang === 'en') {
+        el.roundDisplay.textContent = `STAGE ${state.round} / ${MAX_ROUNDS}`;
+        el.turnDisplay.textContent = `T${state.turn}`;
+        el.goldDisplay.textContent = `${state.gold} SOUL`;
+        el.graveCountDisplay.textContent = `${state.graveyard.length} LOST`;
+        document.getElementById('openRulesBtn').lastElementChild.textContent = 'SYNERGIES';
+        document.getElementById('undoBtn').textContent = 'UNDO (TEST)';
+        document.getElementById('skipStageBtn').textContent = 'SKIP (TEST)';
+        document.getElementById('restartBtn').textContent = 'RESET';
+        el.endCombatTurnBtn.firstElementChild.textContent = 'END TURN';
+      } else {
+        document.getElementById('openRulesBtn').lastElementChild.textContent = '联动图鉴';
+        document.getElementById('undoBtn').textContent = '↩ 悔棋(测)';
+        document.getElementById('skipStageBtn').textContent = '⏭ 跳关(测)';
+        document.getElementById('restartBtn').textContent = '重开';
+        el.endCombatTurnBtn.firstElementChild.textContent = '结束本回合';
+      }
+    }
+
+    function enterGameFromMenu() {
+      document.getElementById('mainMenuScreen').classList.add('hidden');
+      document.getElementById('gameScreen').classList.remove('hidden');
+      initGame();
+    }
+
+    function returnToMainMenu() {
+      el.shopModal.classList.add('hidden');
+      el.shopModal.classList.remove('flex');
+      el.endModal.classList.add('hidden');
+      el.endModal.classList.remove('flex');
+      document.getElementById('gameScreen').classList.add('hidden');
+      document.getElementById('mainMenuScreen').classList.remove('hidden');
+    }
+
+    const el = {
+      roundDisplay: document.getElementById('roundDisplay'),
+      turnDisplay: document.getElementById('turnDisplay'),
+      goldDisplay: document.getElementById('goldDisplay'),
+      graveCountDisplay: document.getElementById('graveCountDisplay'),
+      phaseBadge: document.getElementById('phaseBadge'),
+      phaseHint: document.getElementById('phaseHint'),
+      xqSetBadge: document.getElementById('xqSetBadge'),
+      apBadge: document.getElementById('apBadge'),
+      boardGrid: document.getElementById('boardGrid'),
+      dynamicSynergyBar: document.getElementById('dynamicSynergyBar'),
+      endCombatTurnBtn: document.getElementById('endCombatTurnBtn'),
+      benchGuideLabel: document.getElementById('benchGuideLabel'),
+      benchSlots: document.getElementById('benchSlots'),
+      benchCountLabel: document.getElementById('benchCountLabel'),
+      passiveCardHand: document.getElementById('passiveCardHand'),
+      passiveCountLabel: document.getElementById('passiveCountLabel'),
+      playerCardHand: document.getElementById('playerCardHand'),
+      cardCountLabel: document.getElementById('cardCountLabel'),
+      graveyardList: document.getElementById('graveyardList'),
+      stageBannerModal: document.getElementById('stageBannerModal'),
+      stageBannerSub: document.getElementById('stageBannerSub'),
+      stageBannerTitle: document.getElementById('stageBannerTitle'),
+      stageBannerDesc: document.getElementById('stageBannerDesc'),
+      rulesModal: document.getElementById('rulesModal'),
+      shopModal: document.getElementById('shopModal'),
+      shopTitle: document.getElementById('shopTitle'),
+      shopGoldBadge: document.getElementById('shopGoldBadge'),
+      rerollShopBtn: document.getElementById('rerollShopBtn'),
+      shopPieceGrid: document.getElementById('shopPieceGrid'),
+      shopCardGrid: document.getElementById('shopCardGrid'),
+      endModal: document.getElementById('endModal'),
+      endIcon: document.getElementById('endIcon'),
+      endTitle: document.getElementById('endTitle'),
+      endDesc: document.getElementById('endDesc'),
+      endStats: document.getElementById('endStats'),
+      toastBox: document.getElementById('toastBox')
+    };
+
+    function getBoardSize() {
+      return state.round === MAX_ROUNDS ? 9 : 6;
+    }
+
+    function isBossStage() {
+      return state.round === MAX_ROUNDS;
+    }
+
+    function hasPassive(id) {
+      return state.passiveCards.some(c => c.id === id);
+    }
+
+    function getUnlockedPieceTypes() {
+      return Object.keys(PIECE_META).filter(t => t !== 'king' && state.unlockedSets.includes(PIECE_META[t].set));
+    }
+
+    function getCurrentRerollCost() {
+      return state.rerollCount < 3 ? 1 : (state.rerollCount - 1);
+    }
+
+    function toast(msg) {
+      const div = document.createElement('div');
+      div.className = 'px-4 py-2 rounded-xl bg-slate-900/95 border border-cyan-400/50 text-xs font-bold text-cyan-100 shadow-lg mb-2 text-center';
+      div.textContent = msg;
+      el.toastBox.appendChild(div);
+      setTimeout(() => div.remove(), 2400);
+    }
+
+    function spawnFloatingText(text, ev, color = '#dffe78') {
+      const div = document.createElement('div');
+      div.className = 'float-dmg text-sm';
+      div.style.color = color;
+      div.textContent = text;
+      const x = ev?.clientX || window.innerWidth * 0.42;
+      const y = ev?.clientY || window.innerHeight * 0.42;
+      div.style.left = `${x - 24}px`;
+      div.style.top = `${y - 16}px`;
+      document.body.appendChild(div);
+      setTimeout(() => div.remove(), 920);
+    }
+
+    function sleep(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    function queueGlide(uid, fromR, fromC, toR, toC) {
+      state.pendingAnim = { uid, fromR, fromC, toR, toC };
+    }
+
+    let bannerTimer = null;
+    function showStageBanner(stageNum) {
+      const titles = {
+        1: ['第 1 关 · 试探前哨', '敌方随机派出少量先锋，熟悉走位与永久损毁机制'],
+        2: ['第 2 关 · 侧翼渗透', '敌军数量小幅提升，灵活利用地形牌与升变防线'],
+        3: ['第 3 关 · 铁骑压境', '高机动黑棋登场，注意观察红色受击提示框'],
+        4: ['第 4 关 · 残阵绞杀', '全员精锐突袭，为最终决战积攒被动与强力棋子'],
+        5: ['第 5 关 · 9×9 渊王终局', '棋盘扩展至 9×9！全军收回备战席重新布阵，击杀【渊王】即通关 Demo']
+      };
+      const [title, desc] = titles[stageNum] || [`第 ${stageNum} 关`, '歼灭敌军以进入战后商店'];
+      el.stageBannerSub.textContent = stageNum === MAX_ROUNDS ? 'FINAL BOSS STAGE · 9×9 BOARD' : `STAGE ${stageNum} / ${MAX_ROUNDS} · RANDOMIZED ENEMIES`;
+      el.stageBannerTitle.textContent = title;
+      el.stageBannerDesc.textContent = desc;
+      el.stageBannerModal.classList.remove('hidden');
+      el.stageBannerModal.classList.add('flex');
+      if (bannerTimer) clearTimeout(bannerTimer);
+      bannerTimer = setTimeout(() => {
+        el.stageBannerModal.classList.add('hidden');
+        el.stageBannerModal.classList.remove('flex');
+      }, 2100);
+    }
+
+    function snapshotForUndo() {
+      const clone = {
+        round: state.round,
+        turn: state.turn,
+        gold: state.gold,
+        kills: state.kills,
+        ap: state.ap,
+        seq: state.seq,
+        rerollCount: state.rerollCount,
+        phase: state.phase,
+        subMode: state.subMode,
+        selectedPieceId: state.selectedPieceId,
+        selectedBenchIdx: state.selectedBenchIdx,
+        selectedCardId: state.selectedCardId,
+        relayTargetPieceId: state.relayTargetPieceId,
+        portalPending: state.portalPending ? { ...state.portalPending } : null,
+        pendingPassiveCard: state.pendingPassiveCard ? { ...state.pendingPassiveCard } : null,
+        spawnedEnemyIds: Array.from(state.spawnedEnemyIds),
+        chuHeHanJieActive: state.chuHeHanJieActive,
+        rookAssistUsedThisTurn: state.rookAssistUsedThisTurn,
+        bishopProtectUsedThisTurn: state.bishopProtectUsedThisTurn,
+        castlingUsedThisTurn: state.castlingUsedThisTurn,
+        unlockedSets: [...state.unlockedSets],
+        passiveCards: JSON.parse(JSON.stringify(state.passiveCards)),
+        playerPieces: JSON.parse(JSON.stringify(state.playerPieces)),
+        bench: JSON.parse(JSON.stringify(state.bench)),
+        graveyard: JSON.parse(JSON.stringify(state.graveyard)),
+        enemies: JSON.parse(JSON.stringify(state.enemies)),
+        snares: JSON.parse(JSON.stringify(state.snares)),
+        terrainTiles: JSON.parse(JSON.stringify(state.terrainTiles)),
+        ownedCards: JSON.parse(JSON.stringify(state.ownedCards)),
+        shopOffers: [...state.shopOffers],
+        cardShopOffers: JSON.parse(JSON.stringify(state.cardShopOffers))
+      };
+      state.undoStack.push(clone);
+      if (state.undoStack.length > 25) state.undoStack.shift();
+    }
+
+    function performUndo() {
+      if (state.phase === 'animating') {
+        toast('动画播放中，请稍后再悔棋');
+        return;
+      }
+      if (!state.undoStack.length) {
+        toast('没有可回退的操作记录');
+        return;
+      }
+      const snap = state.undoStack.pop();
+      el.shopModal.classList.add('hidden');
+      el.shopModal.classList.remove('flex');
+      el.endModal.classList.add('hidden');
+      el.endModal.classList.remove('flex');
+
+      state.round = snap.round;
+      state.turn = snap.turn;
+      state.gold = snap.gold;
+      state.kills = snap.kills;
+      state.ap = snap.ap;
+      state.seq = snap.seq;
+      state.rerollCount = snap.rerollCount;
+      state.phase = snap.phase === 'ended' ? 'combat' : snap.phase;
+      state.subMode = snap.subMode;
+      state.selectedPieceId = snap.selectedPieceId;
+      state.selectedBenchIdx = snap.selectedBenchIdx;
+      state.selectedCardId = snap.selectedCardId;
+      state.relayTargetPieceId = snap.relayTargetPieceId;
+      state.portalPending = snap.portalPending;
+      state.pendingPassiveCard = snap.pendingPassiveCard;
+      state.spawnedEnemyIds = new Set(snap.spawnedEnemyIds || []);
+      state.chuHeHanJieActive = snap.chuHeHanJieActive;
+      state.rookAssistUsedThisTurn = snap.rookAssistUsedThisTurn;
+      state.bishopProtectUsedThisTurn = snap.bishopProtectUsedThisTurn;
+      state.castlingUsedThisTurn = snap.castlingUsedThisTurn;
+      state.unlockedSets = snap.unlockedSets;
+      state.passiveCards = snap.passiveCards;
+      state.playerPieces = snap.playerPieces;
+      state.bench = snap.bench;
+      state.graveyard = snap.graveyard;
+      state.enemies = snap.enemies;
+      state.snares = snap.snares;
+      state.terrainTiles = snap.terrainTiles;
+      state.ownedCards = snap.ownedCards;
+      state.shopOffers = snap.shopOffers;
+      state.cardShopOffers = snap.cardShopOffers;
+      state.pendingAnim = null;
+
+      if (state.phase === 'shop') {
+        renderShopModal();
+        el.shopModal.classList.remove('hidden');
+        el.shopModal.classList.add('flex');
+      }
+      sfx.move();
+      toast('已悔棋回退上一步（测试功能）');
+      renderAll();
+    }
+
+    function makePlayerPiece(type, r, c) {
+      return {
+        uid: `p_${state.seq++}`,
+        type,
+        r,
+        c,
+        movedThisTurn: false,
+        rootTurns: 0,
+        extraLives: 0,
+        bonusRange: 0,
+        canLeap: false,
+        shockCapture: false
+      };
+    }
+
+    function makeEnemyPiece(type, r, c) {
+      return {
+        uid: `e_${state.seq++}`,
+        type,
+        r,
+        c,
+        movedThisTurn: false,
+        rootTurns: 0
+      };
+    }
+
+    function inBounds(r, c) {
+      const size = getBoardSize();
+      return r >= 0 && r < size && c >= 0 && c < size;
+    }
+
+    function getPlayerAt(r, c) {
+      return state.playerPieces.find(p => p.r === r && p.c === c);
+    }
+
+    function getEnemyAt(r, c) {
+      return state.enemies.find(e => e.r === r && e.c === c);
+    }
+
+    function isCellOccupied(r, c) {
+      return Boolean(getPlayerAt(r, c) || getEnemyAt(r, c));
+    }
+
+    function getTerrainAt(r, c) {
+      return state.terrainTiles.find(t => t.r === r && t.c === c);
+    }
+
+    function recallAllUnitsToBenchForBoss() {
+      const toRecall = state.playerPieces.filter(p => p.type !== 'king');
+      state.playerPieces = state.playerPieces.filter(p => p.type === 'king');
+      for (const p of toRecall) {
+        p.r = -1;
+        p.c = -1;
+        p.movedThisTurn = false;
+        state.bench.push(p);
+      }
+      const king = state.playerPieces.find(p => p.type === 'king');
+      if (king) {
+        king.r = 8;
+        king.c = 4;
+        king.movedThisTurn = false;
+      }
+      state.terrainTiles = [];
+      state.snares = [];
+    }
+
+    function loadStageEnemies(roundNum) {
+      state.enemies = [];
+      state.spawnedEnemyIds = new Set();
+      const size = getBoardSize();
+
+      if (roundNum === MAX_ROUNDS) {
+        const bossLayout = [
+          { type: 'boss_king', r: 0, c: 4 },
+          { type: 'queen',     r: 0, c: 3 },
+          { type: 'rook',      r: 0, c: 0 },
+          { type: 'rook',      r: 0, c: 8 },
+          { type: 'bishop',    r: 1, c: 2 },
+          { type: 'bishop',    r: 1, c: 6 },
+          { type: 'knight',    r: 1, c: 1 },
+          { type: 'knight',    r: 1, c: 7 },
+          { type: 'pawn',      r: 2, c: 2 },
+          { type: 'pawn',      r: 2, c: 3 },
+          { type: 'pawn',      r: 2, c: 4 },
+          { type: 'pawn',      r: 2, c: 5 },
+          { type: 'pawn',      r: 2, c: 6 }
+        ];
+        for (const item of bossLayout) {
+          const ep = makeEnemyPiece(item.type, item.r, item.c);
+          state.enemies.push(ep);
+          state.spawnedEnemyIds.add(ep.uid);
+        }
+        return;
+      }
+
+      const stageConfigs = {
+        1: { count: 2, pool: ['pawn', 'pawn', 'knight'] },
+        2: { count: 3, pool: ['pawn', 'knight', 'bishop'] },
+        3: { count: 4, pool: ['pawn', 'knight', 'bishop', 'rook'] },
+        4: { count: 5, pool: ['knight', 'bishop', 'rook', 'queen'] }
+      };
+      const cfg = stageConfigs[roundNum] || { count: 3, pool: ['pawn', 'knight', 'bishop'] };
+
+      const candidateCoords = [];
+      for (let r = 0; r <= 2; r++) {
+        for (let c = 0; c < size; c++) {
+          if (!isCellOccupied(r, c) && !getTerrainAt(r, c)) {
+            candidateCoords.push([r, c]);
+          }
+        }
+      }
+      for (let i = candidateCoords.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [candidateCoords[i], candidateCoords[j]] = [candidateCoords[j], candidateCoords[i]];
+      }
+
+      const spawnCount = Math.min(cfg.count, candidateCoords.length);
+      for (let i = 0; i < spawnCount; i++) {
+        const [r, c] = candidateCoords[i];
+        const randomType = cfg.pool[Math.floor(Math.random() * cfg.pool.length)];
+        const ep = makeEnemyPiece(randomType, r, c);
+        state.enemies.push(ep);
+        state.spawnedEnemyIds.add(ep.uid);
+      }
+    }
+
+    function getSynergyStatus() {
+      const boardPawns = state.playerPieces.filter(p => p.type === 'pawn');
+      const benchPawns = state.bench.filter(p => p.type === 'pawn');
+      const totalPawns = boardPawns.length + benchPawns.length;
+      const rooks = state.playerPieces.filter(p => p.type === 'rook');
+      const knights = state.playerPieces.filter(p => p.type === 'knight');
+      const bishops = state.playerPieces.filter(p => p.type === 'bishop');
+      const queens = state.playerPieces.filter(p => p.type === 'queen');
+      const king = state.playerPieces.find(p => p.type === 'king');
+      const xqUnits = state.playerPieces.filter(p => PIECE_META[p.type]?.set === 'xiangqi');
+
+      let rooksIn4x4 = false;
+      for (let i = 0; i < rooks.length; i++) {
+        for (let j = i + 1; j < rooks.length; j++) {
+          if (Math.abs(rooks[i].r - rooks[j].r) <= 3 && Math.abs(rooks[i].c - rooks[j].c) <= 3) {
+            rooksIn4x4 = true;
+          }
+        }
+      }
+
+      let canCastle = false;
+      if (king && !king.movedThisTurn && rooks.length > 0 && !state.castlingUsedThisTurn) {
+        for (const rk of rooks) {
+          if (!rk.movedThisTurn && Math.abs(rk.r - king.r) <= 1 && Math.abs(rk.c - king.c) <= 2) {
+            canCastle = true;
+          }
+        }
+      }
+
+      return {
+        totalPawns,
+        canPromotePawns: totalPawns >= 3,
+        rookCount: rooks.length,
+        twoRooksActive: rooks.length >= 2 && rooksIn4x4,
+        canCastle,
+        hasKingAndRook: Boolean(king && rooks.length > 0),
+        knightCount: knights.length,
+        twoKnightsActive: knights.length >= 2,
+        bishopCount: bishops.length,
+        twoBishopsActive: bishops.length >= 2,
+        queenCount: queens.length,
+        queenRelayActive: queens.length >= 1,
+        xqCount: xqUnits.length,
+        xiangqiSynergy: xqUnits.length >= 3
+      };
+    }
+
+    function getBishopDiagonalSet() {
+      const bishops = state.playerPieces.filter(p => p.type === 'bishop');
+      const set = new Set();
+      if (bishops.length < 2) return set;
+      const size = getBoardSize();
+      for (const b of bishops) {
+        for (const [dr, dc] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+          let r = b.r + dr;
+          let c = b.c + dc;
+          while (inBounds(r, c)) {
+            set.add(`${r},${c}`);
+            if (isCellOccupied(r, c)) break;
+            r += dr;
+            c += dc;
+          }
+        }
+      }
+      return set;
+    }
+
+    function getPieceMoves(piece, overrideQueen = false) {
+      const moves = [];
+      const type = overrideQueen ? 'queen' : piece.type;
+      const maxSlide = (getBoardSize() - 1) + (piece.bonusRange || 0);
+      const midRow = Math.floor(getBoardSize() / 2) - 1;
+
+      const addSlide = (dirs) => {
+        for (const [dr, dc] of dirs) {
+          for (let step = 1; step <= maxSlide; step++) {
+            const nr = piece.r + dr * step;
+            const nc = piece.c + dc * step;
+            if (!inBounds(nr, nc)) break;
+            const ally = getPlayerAt(nr, nc);
+            if (ally) break;
+            const enemy = getEnemyAt(nr, nc);
+            if (enemy) {
+              moves.push({ r: nr, c: nc, capture: enemy });
+              break;
+            }
+            moves.push({ r: nr, c: nc, capture: null });
+          }
+        }
+      };
+
+      const addKnightJumps = () => {
+        const jumps = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
+        for (const [dr, dc] of jumps) {
+          const nr = piece.r + dr;
+          const nc = piece.c + dc;
+          if (!inBounds(nr, nc) || getPlayerAt(nr, nc)) continue;
+          moves.push({ r: nr, c: nc, capture: getEnemyAt(nr, nc) || null });
+        }
+      };
+
+      if (type === 'pawn') {
+        const stepLimit = 1 + (piece.bonusRange || 0);
+        for (let s = 1; s <= stepLimit; s++) {
+          const fr = piece.r - s;
+          if (!inBounds(fr, piece.c) || isCellOccupied(fr, piece.c)) break;
+          moves.push({ r: fr, c: piece.c, capture: null });
+        }
+        for (const dc of [-1, 1]) {
+          const cr = piece.r - 1;
+          const cc = piece.c + dc;
+          if (inBounds(cr, cc)) {
+            const enemy = getEnemyAt(cr, cc);
+            if (enemy) moves.push({ r: cr, c: cc, capture: enemy });
+          }
+        }
+        if (state.chuHeHanJieActive && piece.r <= midRow) {
+          for (const dc of [-1, 1]) {
+            const nc = piece.c + dc;
+            if (inBounds(piece.r, nc) && !getPlayerAt(piece.r, nc)) {
+              moves.push({ r: piece.r, c: nc, capture: getEnemyAt(piece.r, nc) || null });
+            }
+          }
+        }
+      } else if (type === 'rook') {
+        addSlide([[1, 0], [-1, 0], [0, 1], [0, -1]]);
+      } else if (type === 'bishop') {
+        addSlide([[1, 1], [1, -1], [-1, 1], [-1, -1]]);
+      } else if (type === 'queen') {
+        addSlide([[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]);
+      } else if (type === 'knight') {
+        addKnightJumps();
+      } else if (type === 'king') {
+        for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+          const nr = piece.r + dr;
+          const nc = piece.c + dc;
+          if (!inBounds(nr, nc) || getPlayerAt(nr, nc)) continue;
+          moves.push({ r: nr, c: nc, capture: getEnemyAt(nr, nc) || null });
+        }
+      } else if (type === 'xq_cannon') {
+        for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          let jumped = false;
+          for (let step = 1; step <= maxSlide; step++) {
+            const nr = piece.r + dr * step;
+            const nc = piece.c + dc * step;
+            if (!inBounds(nr, nc)) break;
+            const occ = isCellOccupied(nr, nc);
+            if (!jumped) {
+              if (!occ) {
+                moves.push({ r: nr, c: nc, capture: null });
+              } else {
+                jumped = true;
+              }
+            } else if (occ) {
+              const enemy = getEnemyAt(nr, nc);
+              if (enemy) moves.push({ r: nr, c: nc, capture: enemy });
+              break;
+            }
+          }
+        }
+      } else if (type === 'xq_general') {
+        for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nr = piece.r + dr;
+          const nc = piece.c + dc;
+          if (!inBounds(nr, nc) || getPlayerAt(nr, nc)) continue;
+          moves.push({ r: nr, c: nc, capture: getEnemyAt(nr, nc) || null });
+        }
+      } else if (type === 'xq_advisor') {
+        for (const [dr, dc] of [[2, 2], [2, -2], [-2, 2], [-2, -2]]) {
+          const nr = piece.r + dr;
+          const nc = piece.c + dc;
+          if (!inBounds(nr, nc) || getPlayerAt(nr, nc)) continue;
+          moves.push({ r: nr, c: nc, capture: getEnemyAt(nr, nc) || null });
+        }
+      }
+
+      if (piece.canLeap && type !== 'knight') {
+        addKnightJumps();
+      }
+
+      const unique = new Map();
+      for (const m of moves) {
+        unique.set(`${m.r},${m.c}`, m);
+      }
+      return Array.from(unique.values());
+    }
+
+    function getEnemyChessMoves(enemy) {
+      const moves = [];
+      const size = getBoardSize();
+      const midRow = Math.floor(size / 2);
+      const effectiveType = enemy.empoweredType || enemy.type;
+
+      const addSlide = (dirs) => {
+        for (const [dr, dc] of dirs) {
+          for (let step = 1; step < size; step++) {
+            const nr = enemy.r + dr * step;
+            const nc = enemy.c + dc * step;
+            if (!inBounds(nr, nc)) break;
+            if (getEnemyAt(nr, nc)) break;
+            const targetPlayer = getPlayerAt(nr, nc);
+            if (targetPlayer) {
+              moves.push({ r: nr, c: nc, capture: targetPlayer });
+              break;
+            }
+            moves.push({ r: nr, c: nc, capture: null });
+          }
+        }
+      };
+
+      if (effectiveType === 'pawn') {
+        const fr = enemy.r + 1;
+        if (inBounds(fr, enemy.c) && !isCellOccupied(fr, enemy.c)) {
+          moves.push({ r: fr, c: enemy.c, capture: null });
+        }
+        for (const dc of [-1, 1]) {
+          const cr = enemy.r + 1;
+          const cc = enemy.c + dc;
+          if (inBounds(cr, cc)) {
+            const p = getPlayerAt(cr, cc);
+            if (p) moves.push({ r: cr, c: cc, capture: p });
+          }
+        }
+        if (state.chuHeHanJieActive && enemy.r >= midRow) {
+          for (const dc of [-1, 1]) {
+            const nc = enemy.c + dc;
+            if (inBounds(enemy.r, nc) && !getEnemyAt(enemy.r, nc)) {
+              moves.push({ r: enemy.r, c: nc, capture: getPlayerAt(enemy.r, nc) || null });
+            }
+          }
+        }
+      } else if (effectiveType === 'knight') {
+        const jumps = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
+        for (const [dr, dc] of jumps) {
+          const nr = enemy.r + dr;
+          const nc = enemy.c + dc;
+          if (!inBounds(nr, nc) || getEnemyAt(nr, nc)) continue;
+          moves.push({ r: nr, c: nc, capture: getPlayerAt(nr, nc) || null });
+        }
+      } else if (effectiveType === 'bishop') {
+        addSlide([[1, 1], [1, -1], [-1, 1], [-1, -1]]);
+      } else if (effectiveType === 'rook') {
+        addSlide([[1, 0], [-1, 0], [0, 1], [0, -1]]);
+      } else if (effectiveType === 'queen') {
+        addSlide([[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]);
+      } else if (effectiveType === 'boss_king') {
+        for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+          const nr = enemy.r + dr;
+          const nc = enemy.c + dc;
+          if (!inBounds(nr, nc) || getEnemyAt(nr, nc)) continue;
+          moves.push({ r: nr, c: nc, capture: getPlayerAt(nr, nc) || null });
+        }
+      }
+      return moves;
+    }
+
+    function getThreatenedAllyCells() {
+      const set = new Set();
+      for (const e of state.enemies) {
+        if (e.rootTurns > 0) continue;
+        const moves = getEnemyChessMoves(e);
+        for (const m of moves) {
+          if (m.capture) {
+            set.add(`${m.r},${m.c}`);
+          }
+        }
+      }
+      return set;
+    }
+
+    function eliminateEnemy(enemy, ev, silentBounty = false) {
+      const idx = state.enemies.findIndex(e => e.uid === enemy.uid);
+      if (idx === -1) return;
+      state.enemies.splice(idx, 1);
+      state.kills += 1;
+      const bounty = ENEMY_META[enemy.type]?.bounty || 2;
+      if (!silentBounty) {
+        state.gold += bounty;
+        spawnFloatingText(`+${bounty}魂`, ev, '#fbbf24');
+      }
+      sfx.capture();
+    }
+
+    function triggerShockCapture(centerR, centerC) {
+      for (const dc of [-1, 1]) {
+        const adjEnemy = getEnemyAt(centerR, centerC + dc);
+        if (adjEnemy && adjEnemy.type !== 'boss_king') {
+          eliminateEnemy(adjEnemy, null, false);
+          toast(`【震荡战锤】连锁击杀两侧敌军！`);
+        }
+      }
+    }
+
+    function triggerTwoRooksOverwatch(movingRook, capturedPos) {
+      if (state.rookAssistUsedThisTurn) return;
+      const otherRook = state.playerPieces.find(p =>
+        p.type === 'rook' &&
+        p.uid !== movingRook.uid &&
+        Math.abs(p.r - movingRook.r) <= 3 &&
+        Math.abs(p.c - movingRook.c) <= 3
+      );
+      if (!otherRook) return;
+
+      const overwatchMoves = getPieceMoves(otherRook, false).filter(m => m.capture);
+      if (overwatchMoves.length > 0) {
+        overwatchMoves.sort((a, b) => (ENEMY_META[b.capture.type]?.bounty || 0) - (ENEMY_META[a.capture.type]?.bounty || 0));
+        const targetMove = overwatchMoves[0];
+        const targetEnemy = targetMove.capture;
+        const targetR = targetEnemy.r;
+        const targetC = targetEnemy.c;
+        const fromR = otherRook.r;
+        const fromC = otherRook.c;
+
+        eliminateEnemy(targetEnemy, null, false);
+        otherRook.r = targetR;
+        otherRook.c = targetC;
+        applyPlayerTerrainOnEnter(otherRook, null);
+        state.rookAssistUsedThisTurn = true;
+        sfx.synergy();
+        toast(`【双车4×4协击】另一车连携追击【${ENEMY_META[targetEnemy.type].name}】并突进至 (${targetR + 1},${targetC + 1})！`);
+        queueGlide(otherRook.uid, fromR, fromC, targetR, targetC);
+        return;
+      }
+
+      const allyAtCap = getPlayerAt(capturedPos.r, capturedPos.c);
+      if (allyAtCap && allyAtCap.uid === movingRook.uid) {
+        const oldR = movingRook.r;
+        const oldC = movingRook.c;
+        const assistFromR = otherRook.r;
+        const assistFromC = otherRook.c;
+        movingRook.r = assistFromR;
+        movingRook.c = assistFromC;
+        otherRook.r = oldR;
+        otherRook.c = oldC;
+        state.rookAssistUsedThisTurn = true;
+        sfx.synergy();
+        toast('【双车4×4协击】另一车瞬移补位至吃子点（本回合限1次）');
+      }
+    }
+
+    function destroyPlayerPiecePermanent(victim, attackerEnemy) {
+      const tTile = getTerrainAt(victim.r, victim.c);
+      if (tTile && tTile.kind === 'sanctuary') {
+        const retreat = [[1, 0], [0, -1], [0, 1], [-1, 0]]
+          .map(([dr, dc]) => ({ r: victim.r + dr, c: victim.c + dc }))
+          .find(pos => inBounds(pos.r, pos.c) && !isCellOccupied(pos.r, pos.c));
+        if (retreat) {
+          victim.r = retreat.r;
+          victim.c = retreat.c;
+          toast(`【圣域壁垒】保护 ${PIECE_META[victim.type].name} 免受致命一击！`);
+          sfx.synergy();
+          return false;
+        }
+      }
+
+      if ((victim.extraLives || 0) > 0) {
+        victim.extraLives -= 1;
+        const retreat = [[1, 0], [0, -1], [0, 1], [-1, 0]]
+          .map(([dr, dc]) => ({ r: victim.r + dr, c: victim.c + dc }))
+          .find(pos => inBounds(pos.r, pos.c) && !isCellOccupied(pos.r, pos.c));
+        if (retreat) {
+          victim.r = retreat.r;
+          victim.c = retreat.c;
+        }
+        toast(`【不灭魂印】抵消了 ${PIECE_META[victim.type].name} 的永久阵亡！`);
+        sfx.synergy();
+        return false;
+      }
+
+      const syn = getSynergyStatus();
+      const diags = getBishopDiagonalSet();
+      if (!state.bishopProtectUsedThisTurn && syn.twoBishopsActive && diags.has(`${victim.r},${victim.c}`) && victim.type !== 'bishop') {
+        state.bishopProtectUsedThisTurn = true;
+        if (attackerEnemy) attackerEnemy.rootTurns = 1;
+        toast(`【双象斜线庇护】保护了 ${PIECE_META[victim.type].name}（本回合限1次）`);
+        sfx.synergy();
+        return false;
+      }
+
+      const idx = state.playerPieces.findIndex(p => p.uid === victim.uid);
+      if (idx === -1) return true;
+      state.playerPieces.splice(idx, 1);
+      state.graveyard.push({
+        name: PIECE_META[victim.type].name,
+        glyph: PIECE_META[victim.type].glyph,
+        round: state.round
+      });
+
+      if (hasPassive('passive_soul_refund') && victim.type !== 'king') {
+        state.gold += 2;
+        toast(`💀 ${PIECE_META[victim.type].name} 永久阵亡！【残魂回响】返还 2 魂`);
+      } else {
+        toast(`💀 ${PIECE_META[victim.type].name} 阵亡，本局永久失去！`);
+      }
+      sfx.permadeath();
+      return true;
+    }
+
+    function applyPlayerTerrainOnEnter(piece, ev) {
+      const tile = getTerrainAt(piece.r, piece.c);
+      if (!tile) return;
+
+      if (tile.kind === 'portal' && tile.charges > 0) {
+        const partner = state.terrainTiles.find(t => t.kind === 'portal' && t.pairId === tile.pairId && t.uid !== tile.uid);
+        if (partner && !isCellOccupied(partner.r, partner.c)) {
+          piece.r = partner.r;
+          piece.c = partner.c;
+          tile.charges -= 1;
+          partner.charges -= 1;
+          sfx.synergy();
+          spawnFloatingText('传送!', ev, '#22d3ee');
+          toast(`【传送门】瞬移成功（剩余可用 ${tile.charges} 次）`);
+          if (tile.charges <= 0) {
+            state.terrainTiles = state.terrainTiles.filter(t => t.pairId !== tile.pairId);
+          }
+        }
+      }
+    }
+
+    function applyEnemyTerrainOnEnter(enemy, ev) {
+      const snareIdx = state.snares.findIndex(s => s.r === enemy.r && s.c === enemy.c);
+      if (snareIdx !== -1) {
+        state.snares.splice(snareIdx, 1);
+        enemy.rootTurns = 1;
+        toast(`⚡ ${ENEMY_META[enemy.type].name} 踩入绊马坑，定身 1 回合！`);
+      }
+
+      const tileIdx = state.terrainTiles.findIndex(t => t.r === enemy.r && t.c === enemy.c);
+      if (tileIdx === -1) return;
+      const tile = state.terrainTiles[tileIdx];
+
+      if (tile.kind === 'quicksand') {
+        enemy.rootTurns = 2;
+        state.terrainTiles.splice(tileIdx, 1);
+        toast(`⏳ ${ENEMY_META[enemy.type].name} 陷入流沙，定身 2 回合（地形已消耗）`);
+      } else if (tile.kind === 'spike') {
+        state.terrainTiles.splice(tileIdx, 1);
+        if (enemy.type === 'boss_king') {
+          enemy.rootTurns = 1;
+          toast(`🗡️ 地刺触发，渊王受创定身 1 回合！`);
+        } else {
+          eliminateEnemy(enemy, ev);
+          toast(`🗡️ ${ENEMY_META[enemy.type].name} 踩中穿甲地刺阵亡！`);
+        }
+      }
+    }
+
+    function checkRoundEndConditions() {
+      const kingAlive = state.playerPieces.some(p => p.type === 'king');
+      const totalAllies = state.playerPieces.length + state.bench.length;
+      if (!kingAlive || totalAllies === 0) {
+        endGame(false, !kingAlive ? '你的【王】已阵亡，残局彻底崩盘。' : '你的全部棋子已被吃尽，残局无子可用。');
+        return true;
+      }
+
+      const bossAlive = state.enemies.some(e => e.type === 'boss_king');
+      if (isBossStage() && !bossAlive) {
+        state.enemies = [];
+        endGame(true, '你成功击杀了第 5 关 9×9 棋盘上的【渊王】，圆满完成本次 Demo！');
+        return true;
+      }
+
+      if (state.enemies.length === 0) {
+        const reward = 4 + state.round;
+        state.gold += reward;
+        state.phase = 'shop';
+        state.selectedPieceId = null;
+        state.selectedBenchIdx = null;
+        state.selectedCardId = null;
+        state.portalPending = null;
+        openShopModal(reward);
+        return true;
+      }
+      return false;
+    }
+
+    function promoteThreePawns() {
+      if (state.phase !== 'combat') return;
+      const syn = getSynergyStatus();
+      if (!syn.canPromotePawns) {
+        toast('需要场上或备战席累计至少 3 个【兵】才能触发升变');
+        return;
+      }
+
+      const unlocked = getUnlockedPieceTypes().filter(t => t !== 'pawn');
+      const targetType = unlocked[Math.floor(Math.random() * unlocked.length)] || 'rook';
+
+      let removed = 0;
+      let promotePos = null;
+      const boardPawns = state.playerPieces.filter(p => p.type === 'pawn');
+      for (const bp of boardPawns) {
+        if (removed >= 3) break;
+        if (!promotePos) promotePos = { r: bp.r, c: bp.c };
+        state.playerPieces = state.playerPieces.filter(p => p.uid !== bp.uid);
+        removed++;
+      }
+      while (removed < 3 && state.bench.some(b => b.type === 'pawn')) {
+        const idx = state.bench.findIndex(b => b.type === 'pawn');
+        state.bench.splice(idx, 1);
+        removed++;
+      }
+
+      if (promotePos) {
+        state.playerPieces.push(makePlayerPiece(targetType, promotePos.r, promotePos.c));
+      } else {
+        state.bench.push(makePlayerPiece(targetType, -1, -1));
+      }
+
+      sfx.synergy();
+      toast(`✨ 三兵归心！消耗 3 个【兵】随机升变为【${PIECE_META[targetType].name}】！`);
+      renderAll();
+    }
+
+    function toggleQueenRelay() {
+      if (state.phase !== 'combat' || state.ap <= 0) {
+        toast('需要至少 1 点行动点才能发动王翼调度');
+        return;
+      }
+      const syn = getSynergyStatus();
+      if (!syn.queenRelayActive) return;
+
+      if (state.subMode === 'relay_select' || state.subMode === 'relay_move') {
+        state.subMode = 'normal';
+        state.relayTargetPieceId = null;
+      } else {
+        state.subMode = 'relay_select';
+        state.selectedPieceId = null;
+        state.selectedBenchIdx = null;
+        state.selectedCardId = null;
+        toast('请点击任意一枚非后己方棋子，赋予它【后】的走法');
+      }
+      renderAll();
+    }
+
+    function toggleSnareMode() {
+      if (state.phase !== 'combat' || state.ap <= 0) {
+        toast('需要至少 1 点行动点才能布设绊马坑');
+        return;
+      }
+      const syn = getSynergyStatus();
+      if (!syn.twoKnightsActive) return;
+
+      state.subMode = state.subMode === 'snare_place' ? 'normal' : 'snare_place';
+      state.selectedPieceId = null;
+      state.selectedBenchIdx = null;
+      state.selectedCardId = null;
+      if (state.subMode === 'snare_place') {
+        toast('点击棋盘任意空位布设【绊马坑】');
+      }
+      renderAll();
+    }
+
+    function placeSnareAt(r, c) {
+      if (isCellOccupied(r, c) || state.snares.some(s => s.r === r && s.c === c)) {
+        toast('只能在未占用的空格布设绊马坑');
+        return;
+      }
+      snapshotForUndo();
+      state.snares.push({ r, c });
+      state.ap -= 1;
+      state.subMode = 'normal';
+      sfx.synergy();
+      toast('⚡ 已布设绊马坑，踩入敌棋将定身 1 回合');
+      renderAll();
+    }
+
+    function performCastlingWithKing(rookPiece) {
+      if (state.castlingUsedThisTurn || state.phase !== 'combat') return;
+      if (rookPiece.movedThisTurn) {
+        toast('该【车】本回合已移动过，无法王车易位');
+        return;
+      }
+      const king = state.playerPieces.find(p => p.type === 'king');
+      if (!king || !rookPiece) return;
+      if (king.movedThisTurn) {
+        toast('【王】本回合已移动过，无法王车易位');
+        return;
+      }
+      const in2x3 = Math.abs(rookPiece.r - king.r) <= 1 && Math.abs(rookPiece.c - king.c) <= 2;
+      if (!in2x3) {
+        toast('需与【王】处于同一 2×3 范围内才可王车易位');
+        return;
+      }
+      snapshotForUndo();
+      const oldKR = king.r;
+      const oldKC = king.c;
+      king.r = rookPiece.r;
+      king.c = rookPiece.c;
+      rookPiece.r = oldKR;
+      rookPiece.c = oldKC;
+      king.movedThisTurn = true;
+      rookPiece.movedThisTurn = true;
+      state.castlingUsedThisTurn = true;
+      state.selectedPieceId = null;
+      state.subMode = 'normal';
+      sfx.synergy();
+      toast('【王车易位】不消耗行动点完成换位（本回合限1次）');
+      renderAll();
+    }
+
+    async function moveSelectedPieceTo(targetR, targetC, ev) {
+      if (state.phase !== 'combat' || state.ap <= 0) return;
+      const piece = state.playerPieces.find(p => p.uid === state.selectedPieceId);
+      if (!piece) return;
+      if (piece.movedThisTurn) {
+        toast('该棋子本回合已移动过，每回合每个棋子只能移动一次');
+        return;
+      }
+
+      const isRelayMove = state.subMode === 'relay_move' && state.relayTargetPieceId === piece.uid;
+      const legal = getPieceMoves(piece, isRelayMove);
+      const chosen = legal.find(m => m.r === targetR && m.c === targetC);
+      if (!chosen) return;
+
+      snapshotForUndo();
+
+      const fromR = piece.r;
+      const fromC = piece.c;
+      const capturedPos = chosen.capture ? { r: targetR, c: targetC } : null;
+
+      if (chosen.capture) {
+        eliminateEnemy(chosen.capture, ev);
+        if (piece.shockCapture) {
+          triggerShockCapture(targetR, targetC);
+        }
+      } else {
+        sfx.move();
+      }
+
+      piece.r = targetR;
+      piece.c = targetC;
+      piece.movedThisTurn = true;
+      state.ap -= 1;
+
+      applyPlayerTerrainOnEnter(piece, ev);
+
+      if (piece.type === 'rook' && capturedPos) {
+        triggerTwoRooksOverwatch(piece, capturedPos);
+      }
+
+      if (isRelayMove) {
+        state.relayTargetPieceId = null;
+      }
+
+      state.subMode = 'normal';
+      state.selectedPieceId = null;
+      state.phase = 'animating';
+      queueGlide(piece.uid, fromR, fromC, piece.r, piece.c);
+      renderAll();
+      await sleep(250);
+      state.phase = 'combat';
+
+      if (checkRoundEndConditions()) return;
+      renderAll();
+    }
+
+    function deployBenchPieceTo(r, c) {
+      if (state.phase !== 'combat' || state.selectedBenchIdx === null) return;
+      const size = getBoardSize();
+      const minRow = isBossStage() ? 5 : 3;
+      if (r < minRow || isCellOccupied(r, c)) {
+        toast(`只能上阵到己方半场（第 ${minRow + 1}~${size} 行）空位`);
+        return;
+      }
+      snapshotForUndo();
+      const [piece] = state.bench.splice(state.selectedBenchIdx, 1);
+      piece.r = r;
+      piece.c = c;
+      state.playerPieces.push(piece);
+      state.selectedBenchIdx = null;
+      sfx.move();
+      renderAll();
+    }
+
+    function applyCardToBoardCell(cardUid, r, c, ev) {
+      const cardIdx = state.ownedCards.findIndex(card => card.uid === cardUid);
+      if (cardIdx === -1) return;
+      const card = state.ownedCards[cardIdx];
+
+      if (card.id === 'card_chuhe_hanjie') {
+        snapshotForUndo();
+        state.chuHeHanJieActive = true;
+        state.ownedCards.splice(cardIdx, 1);
+        state.selectedCardId = null;
+        sfx.synergy();
+        toast('【楚河汉界】已激活！双方兵/卒越过中线解锁横走一格');
+        renderAll();
+        return;
+      }
+
+      if (card.kind === 'buff') {
+        const ally = getPlayerAt(r, c);
+        if (!ally) {
+          toast('强化牌必须拖放或点击到一枚己方棋子上！');
+          return;
+        }
+        snapshotForUndo();
+        if (card.id === 'buff_extra_life') ally.extraLives = (ally.extraLives || 0) + 1;
+        if (card.id === 'buff_swift_stride') ally.bonusRange = (ally.bonusRange || 0) + 2;
+        if (card.id === 'buff_knight_leap') ally.canLeap = true;
+        if (card.id === 'buff_shock_capture') ally.shockCapture = true;
+
+        state.ownedCards.splice(cardIdx, 1);
+        state.selectedCardId = null;
+        sfx.synergy();
+        spawnFloatingText(card.name, ev, '#22d3ee');
+        toast(`已为【${PIECE_META[ally.type].name}】附加 ${card.name}！`);
+        renderAll();
+        return;
+      }
+
+      if (card.kind === 'terrain') {
+        if (isCellOccupied(r, c) || getTerrainAt(r, c)) {
+          toast('场地牌只能放置在未被棋子或地形占用的空格上');
+          return;
+        }
+
+        if (card.id === 'terrain_portal') {
+          if (!state.portalPending) {
+            state.portalPending = { r, c, cardUid };
+            toast('已放置传送门入口，请再点击第 2 个空格放置出口！');
+            renderAll();
+            return;
+          } else {
+            if (state.portalPending.r === r && state.portalPending.c === c) {
+              toast('请选择不同的空格作为传送门另一端');
+              return;
+            }
+            snapshotForUndo();
+            const pairId = `portal_${state.seq++}`;
+            state.terrainTiles.push(
+              { uid: `t_${state.seq++}`, kind: 'portal', pairId, charges: 2, r: state.portalPending.r, c: state.portalPending.c },
+              { uid: `t_${state.seq++}`, kind: 'portal', pairId, charges: 2, r, c }
+            );
+            state.portalPending = null;
+            state.ownedCards.splice(cardIdx, 1);
+            state.selectedCardId = null;
+            sfx.synergy();
+            toast('双向【传送门】部署完成（共可使用 2 次）');
+            renderAll();
+            return;
+          }
+        }
+
+        snapshotForUndo();
+        const kindMap = {
+          terrain_sanctuary: 'sanctuary',
+          terrain_quicksand: 'quicksand',
+          terrain_spike: 'spike'
+        };
+        state.terrainTiles.push({
+          uid: `t_${state.seq++}`,
+          kind: kindMap[card.id] || 'sanctuary',
+          charges: card.id === 'terrain_sanctuary' ? 99 : 1,
+          r,
+          c
+        });
+        state.ownedCards.splice(cardIdx, 1);
+        state.selectedCardId = null;
+        sfx.synergy();
+        toast(`已在 (${r + 1}, ${c + 1}) 部署【${card.name}】`);
+        renderAll();
+      }
+    }
+
+    async function resolveEnemyTurn() {
+      snapshotForUndo();
+      state.phase = 'animating';
+      renderTopBar();
+
+      const syn = getSynergyStatus();
+      if (syn.xiangqiSynergy) {
+        const xqPieces = state.playerPieces.filter(p => PIECE_META[p.type]?.set === 'xiangqi');
+        for (const xp of xqPieces) {
+          const hitEnemy = state.enemies.find(e => e.c === xp.c || e.r === xp.r);
+          if (hitEnemy) {
+            hitEnemy.rootTurns = Math.max(hitEnemy.rootTurns || 0, 1);
+          }
+        }
+        toast('【三象棋·纵横炮垒】定身同排/同列敌棋');
+      }
+
+      const bossKing = isBossStage() ? state.enemies.find(e => e.type === 'boss_king') : null;
+      const captureValue = { king: 1000, queen: 90, rook: 50, bishop: 35, knight: 35, pawn: 15 };
+      let anyEnemyMoved = false;
+      let anyEnemyHadLegalMove = false;
+
+      for (const e of [...state.enemies]) {
+        if (!state.enemies.some(item => item.uid === e.uid)) continue;
+        if (e.movedThisTurn) continue;
+
+        if (e.rootTurns > 0) {
+          e.rootTurns -= 1;
+          await sleep(140);
+          continue;
+        }
+
+        const king = state.playerPieces.find(p => p.type === 'king') || state.playerPieces[0];
+        const legal = getEnemyChessMoves(e);
+        if (legal.length === 0) continue;
+        anyEnemyHadLegalMove = true;
+
+        if (e.type === 'boss_king') {
+          legal.sort((a, b) => {
+            const stayUpperA = a.r <= 2 ? 60 : -120 * (a.r - 2);
+            const stayUpperB = b.r <= 2 ? 60 : -120 * (b.r - 2);
+            const centerA = -Math.abs(a.c - 4) * 4 - a.r * 8;
+            const centerB = -Math.abs(b.c - 4) * 4 - b.r * 8;
+            const safeCapA = (a.capture && a.r <= 2) ? 25 : (a.capture ? -80 : 0);
+            const safeCapB = (b.capture && b.r <= 2) ? 25 : (b.capture ? -80 : 0);
+            return (stayUpperB + centerB + safeCapB) - (stayUpperA + centerA + safeCapA);
+          });
+        } else {
+          legal.sort((a, b) => {
+            const distA = king ? (Math.abs(a.r - king.r) + Math.abs(a.c - king.c)) : 0;
+            const distB = king ? (Math.abs(b.r - king.r) + Math.abs(b.c - king.c)) : 0;
+            const scoreA = (a.capture ? captureValue[a.capture.type] || 20 : 0) - distA * 3;
+            const scoreB = (b.capture ? captureValue[b.capture.type] || 20 : 0) - distB * 3;
+            return scoreB - scoreA;
+          });
+        }
+
+        const best = legal[0];
+        const fromR = e.r;
+        const fromC = e.c;
+
+        if (best.capture) {
+          const victim = best.capture;
+          e.r = victim.r;
+          e.c = victim.c;
+          e.movedThisTurn = true;
+          anyEnemyMoved = true;
+          queueGlide(e.uid, fromR, fromC, e.r, e.c);
+          destroyPlayerPiecePermanent(victim, e);
+          renderAll();
+          await sleep(240);
+        } else {
+          e.r = best.r;
+          e.c = best.c;
+          e.movedThisTurn = true;
+          anyEnemyMoved = true;
+          sfx.move();
+          queueGlide(e.uid, fromR, fromC, e.r, e.c);
+          applyEnemyTerrainOnEnter(e, null);
+          renderAll();
+          await sleep(210);
+        }
+      }
+
+      if (!anyEnemyMoved && state.enemies.length > 0) {
+        for (const e of [...state.enemies]) {
+          if (!state.enemies.some(item => item.uid === e.uid)) continue;
+          if (e.movedThisTurn || e.rootTurns > 0) continue;
+          const legal = getEnemyChessMoves(e);
+          if (legal.length === 0) continue;
+          anyEnemyHadLegalMove = true;
+          const pick = legal[Math.floor(Math.random() * legal.length)];
+          const fromR = e.r;
+          const fromC = e.c;
+          e.r = pick.r;
+          e.c = pick.c;
+          e.movedThisTurn = true;
+          anyEnemyMoved = true;
+          if (pick.capture) {
+            queueGlide(e.uid, fromR, fromC, e.r, e.c);
+            destroyPlayerPiecePermanent(pick.capture, e);
+          } else {
+            sfx.move();
+            queueGlide(e.uid, fromR, fromC, e.r, e.c);
+            applyEnemyTerrainOnEnter(e, null);
+          }
+          renderAll();
+          await sleep(230);
+          break;
+        }
+      }
+
+      if (!anyEnemyMoved && !anyEnemyHadLegalMove && state.enemies.length > 0) {
+        toast('敌方棋子当前完全无法移动（被阻挡或定身）');
+      }
+
+      if (checkRoundEndConditions()) return;
+
+      for (const e of state.enemies) {
+        if (e.empoweredType) {
+          delete e.empoweredType;
+        }
+      }
+
+      if (bossKing && state.enemies.some(e => e.uid === bossKing.uid)) {
+        const alivePawns = state.enemies.filter(e => e.type === 'pawn');
+        if (alivePawns.length > 0) {
+          const chosenPawn = alivePawns[Math.floor(Math.random() * alivePawns.length)];
+          const mimickedTypes = ['rook', 'bishop', 'knight'];
+          const chosenForm = mimickedTypes[Math.floor(Math.random() * mimickedTypes.length)];
+          chosenPawn.empoweredType = chosenForm;
+          const formNameMap = { rook: '车', bishop: '象', knight: '马' };
+          toast(`【渊王敕令】赋予一名黑兵下回合临时获得【${formNameMap[chosenForm]}】的移动方式！`);
+        }
+      }
+
+      state.turn += 1;
+      const bonusAp = (hasPassive('passive_tactical_ap') && state.turn % 2 === 0) ? 1 : 0;
+      state.ap = MAX_AP + bonusAp;
+      state.rookAssistUsedThisTurn = false;
+      state.bishopProtectUsedThisTurn = false;
+      state.castlingUsedThisTurn = false;
+      for (const p of state.playerPieces) p.movedThisTurn = false;
+      for (const e of state.enemies) e.movedThisTurn = false;
+      state.phase = 'combat';
+      renderAll();
+    }
+
+    function rollShopOffers() {
+      const unlockedPool = getUnlockedPieceTypes();
+      state.shopOffers = Array.from({ length: 3 }, () => unlockedPool[Math.floor(Math.random() * unlockedPool.length)]);
+
+      const eligibleCards = UNIFIED_CARD_POOL.filter(c => {
+        if (c.isSetUnlock && state.unlockedSets.includes(c.unlockSet)) return false;
+        if (c.kind === 'passive' && !c.isSetUnlock && hasPassive(c.id)) return false;
+        if (c.requiresSet && !state.unlockedSets.includes(c.requiresSet)) return false;
+        return true;
+      });
+      const shuffled = [...eligibleCards].sort(() => Math.random() - 0.5);
+      state.cardShopOffers = shuffled.slice(0, 3).map(c => ({ ...c, sold: false }));
+    }
+
+    function openShopModal(rewardGold) {
+      state.rerollCount = 0;
+      state.pendingPassiveCard = null;
+      rollShopOffers();
+      el.shopTitle.textContent = `第 ${state.round} 关全歼胜利 (+${rewardGold}魂) · 整备商店`;
+      renderShopModal();
+      el.shopModal.classList.remove('hidden');
+      el.shopModal.classList.add('flex');
+      renderAll();
+    }
+
+    function renderShopModal() {
+      el.shopGoldBadge.textContent = `可用棋魂: ${state.gold}`;
+      const rerollCost = getCurrentRerollCost();
+      el.rerollShopBtn.textContent = `刷新商店 (${rerollCost}魂)`;
+
+      el.shopPieceGrid.innerHTML = '';
+      state.shopOffers.forEach((type, idx) => {
+        const meta = PIECE_META[type];
+        const card = document.createElement('div');
+        card.className = 'rounded-2xl bg-slate-900/90 border border-slate-800 p-3 flex flex-col justify-between gap-2.5';
+        card.innerHTML = `
+          <div>
+            <div class="flex items-center justify-between">
+              <span class="text-2xl">${meta.glyph}</span>
+              <span class="font-mono-tech text-xs font-extrabold text-amber-300">${meta.cost} 魂</span>
+            </div>
+            <div class="font-bold text-white text-sm mt-1">${meta.name} ${meta.set === 'xiangqi' ? '· 中国象棋' : ''}</div>
+            <p class="text-[11px] text-slate-400 mt-0.5">${meta.desc}</p>
+          </div>
+          <button type="button" class="w-full py-2 rounded-xl bg-[#dffe78] hover:bg-lime-300 text-slate-950 font-black text-xs transition cursor-pointer">
+            招募入队
+          </button>
+        `;
+        card.querySelector('button').addEventListener('click', () => {
+          if (state.gold < meta.cost) {
+            toast(`棋魂不足（需要 ${meta.cost} 魂）`);
+            return;
+          }
+          state.gold -= meta.cost;
+          state.bench.push(makePlayerPiece(type, -1, -1));
+          state.shopOffers.splice(idx, 1);
+          sfx.buy();
+          renderShopModal();
+          renderAll();
+        });
+        el.shopPieceGrid.appendChild(card);
+      });
+
+      el.shopCardGrid.innerHTML = '';
+      state.cardShopOffers.forEach((cMeta, idx) => {
+        const isPassive = cMeta.kind === 'passive';
+        const div = document.createElement('div');
+        div.className = `rounded-2xl bg-slate-900/90 border ${isPassive ? 'border-purple-500/40' : 'border-cyan-500/35'} p-3 flex flex-col justify-between gap-2.5 ${cMeta.sold ? 'opacity-40' : ''}`;
+        div.innerHTML = `
+          <div>
+            <div class="flex items-center justify-between">
+              <span class="font-mono-tech text-[10px] px-2 py-0.5 rounded ${isPassive ? 'bg-purple-500/20 text-purple-200' : 'bg-cyan-500/15 text-cyan-200'}">${cMeta.tag}</span>
+              <span class="font-mono-tech text-xs font-extrabold text-amber-300">${cMeta.cost} 魂</span>
+            </div>
+            <div class="font-bold text-white text-sm mt-1.5">${cMeta.name}</div>
+            <p class="text-[11px] text-slate-300 mt-1">${cMeta.desc}</p>
+          </div>
+          <button type="button" ${cMeta.sold ? 'disabled' : ''} class="w-full py-2 rounded-xl ${cMeta.sold ? 'bg-slate-800 text-slate-500' : (isPassive ? 'bg-purple-400 hover:bg-purple-300 text-slate-950' : 'bg-cyan-400 hover:bg-cyan-300 text-slate-950')} font-black text-xs transition cursor-pointer">
+            ${cMeta.sold ? '已购入' : (isPassive ? '购入被动卡牌' : '购入手牌')}
+          </button>
+        `;
+        div.querySelector('button').addEventListener('click', () => {
+          if (cMeta.sold) return;
+          if (state.gold < cMeta.cost) {
+            toast(`棋魂不足（需要 ${cMeta.cost} 魂）`);
+            return;
+          }
+          if (isPassive && state.passiveCards.length >= MAX_PASSIVE_CARDS) {
+            state.pendingPassiveCard = { ...cMeta, offerIdx: idx };
+            toast('已拥有 3 张被动牌：请先在右侧“被动卡牌”栏销毁 1 张再获得新被动牌');
+            renderPassiveCards();
+            return;
+          }
+          if (!isPassive && state.ownedCards.length >= MAX_CARDS) {
+            toast('战术手牌已满（最多 5 张）');
+            return;
+          }
+
+          state.gold -= cMeta.cost;
+          cMeta.sold = true;
+          if (isPassive) {
+            acquirePassiveCard(cMeta);
+          } else {
+            state.ownedCards.push({ ...cMeta, uid: `card_${state.seq++}` });
+          }
+          sfx.buy();
+          renderShopModal();
+          renderAll();
+        });
+        el.shopCardGrid.appendChild(div);
+      });
+    }
+
+    function acquirePassiveCard(cMeta) {
+      state.passiveCards.push({ ...cMeta, uid: `passive_${state.seq++}` });
+      if (cMeta.isSetUnlock && cMeta.unlockSet && !state.unlockedSets.includes(cMeta.unlockSet)) {
+        state.unlockedSets.push(cMeta.unlockSet);
+        toast('已解锁【中国象棋】棋组！新棋子与牌已加入商店轮换池');
+      }
+    }
+
+    function destroyPassiveCard(uid) {
+      const idx = state.passiveCards.findIndex(c => c.uid === uid);
+      if (idx === -1) return;
+      const removed = state.passiveCards[idx];
+      if (removed.isSetUnlock && removed.unlockSet) {
+        state.unlockedSets = state.unlockedSets.filter(s => s !== removed.unlockSet);
+      }
+      state.passiveCards.splice(idx, 1);
+      sfx.permadeath();
+      toast(`已销毁被动牌【${removed.name}】`);
+
+      if (state.pendingPassiveCard) {
+        const pending = state.pendingPassiveCard;
+        state.pendingPassiveCard = null;
+        if (state.gold >= pending.cost) {
+          state.gold -= pending.cost;
+          if (state.cardShopOffers[pending.offerIdx]) {
+            state.cardShopOffers[pending.offerIdx].sold = true;
+          }
+          acquirePassiveCard(pending);
+          sfx.buy();
+          toast(`已自动购入新被动牌【${pending.name}】`);
+          if (state.phase === 'shop') renderShopModal();
+        }
+      }
+      renderAll();
+    }
+
+    function startNextStageFromShop() {
+      el.shopModal.classList.add('hidden');
+      el.shopModal.classList.remove('flex');
+      state.round += 1;
+      state.turn = 1;
+      const bonusAp = (hasPassive('passive_tactical_ap') && state.turn % 2 === 0) ? 1 : 0;
+      state.ap = MAX_AP + bonusAp;
+      state.rookAssistUsedThisTurn = false;
+      state.bishopProtectUsedThisTurn = false;
+      state.castlingUsedThisTurn = false;
+      state.undoStack = [];
+      for (const p of state.playerPieces) p.movedThisTurn = false;
+
+      if (isBossStage()) {
+        recallAllUnitsToBenchForBoss();
+        toast('第 5 关 9×9 Boss 战：全军已收回备战席，请重新布置阵型！');
+      }
+
+      loadStageEnemies(state.round);
+      state.phase = 'combat';
+      showStageBanner(state.round);
+      renderAll();
+    }
+
+    function endGame(victory, reason) {
+      state.phase = 'ended';
+      el.endIcon.textContent = victory ? '👑' : '💀';
+      el.endTitle.textContent = victory ? 'Demo 通关 · 渊王陨落！' : '残阵崩盘 · 挑战失败';
+      el.endDesc.textContent = reason;
+      el.endStats.textContent = `抵达第 ${state.round} / ${MAX_ROUNDS} 关 · 歼敌 ${state.kills} 枚 · 永久损毁 ${state.graveyard.length} 枚棋子`;
+      el.endModal.classList.remove('hidden');
+      el.endModal.classList.add('flex');
+      renderAll();
+    }
+
+    function renderTopBar() {
+      el.roundDisplay.textContent = `第 ${state.round} / ${MAX_ROUNDS} 关`;
+      el.turnDisplay.textContent = `T${state.turn}`;
+      el.goldDisplay.textContent = `${state.gold} 魂`;
+      el.graveCountDisplay.textContent = `${state.graveyard.length} 子`;
+      el.xqSetBadge.textContent = state.unlockedSets.includes('xiangqi') ? '棋组: 国际+中国象棋' : '棋组: 国际象棋';
+
+      const maxTurnAp = MAX_AP + ((hasPassive('passive_tactical_ap') && state.turn % 2 === 0) ? 1 : 0);
+      el.apBadge.textContent = `行动点: ${state.ap} / ${maxTurnAp}`;
+
+      if (state.phase === 'animating') {
+        el.phaseBadge.textContent = '敌军行动中';
+        el.phaseHint.textContent = 'AI 棋子正在推进与交锋（每回合每子仅动1次）...';
+      } else if (state.portalPending) {
+        el.phaseBadge.textContent = '部署传送门';
+        el.phaseHint.textContent = '请点击第 2 个空格放置传送门另一端出口';
+      } else if (state.selectedCardId) {
+        el.phaseBadge.textContent = '释放战术牌';
+        el.phaseHint.textContent = '点击或拖动卡牌到目标格子 / 己方棋子上生效';
+      } else if (state.subMode === 'relay_select') {
+        el.phaseBadge.textContent = '王翼调度';
+        el.phaseHint.textContent = '点击任意非后己方棋子赋予其【后】走法';
+      } else if (state.subMode === 'snare_place') {
+        el.phaseBadge.textContent = '布设绊马坑';
+        el.phaseHint.textContent = '点击任意空格放置定身陷阱';
+      } else {
+        el.phaseBadge.textContent = isBossStage() ? '9×9 Boss战' : '指挥阶段';
+        el.phaseHint.textContent = isBossStage()
+          ? '渊王驻守上半场，每回合赋能1名黑兵下回合化身车/象/马！击杀渊王通关'
+          : '红框闪烁格子表示该己方棋子正暴露在敌方吃棋范围内';
+      }
+    }
+
+    function renderDynamicSynergyButtons() {
+      const syn = getSynergyStatus();
+      el.dynamicSynergyBar.innerHTML = '';
+
+      const items = [
+        {
+          show: syn.totalPawns >= 1,
+          active: syn.canPromotePawns,
+          label: `♟️ 三兵升变 (${syn.totalPawns}/3)`,
+          onClick: promoteThreePawns
+        },
+        {
+          show: syn.rookCount >= 1,
+          active: syn.twoRooksActive,
+          label: `♜ 双车4×4协击 (${syn.rookCount}/2)`,
+          onClick: () => toast(syn.twoRooksActive ? '双车已就位：4×4内一车吃子后另一车自动补位（每回合1次）' : '需 2 车处于同一 4×4 范围内激活')
+        },
+        {
+          show: syn.hasKingAndRook,
+          active: syn.canCastle,
+          label: `♚♜ 王车易位${state.castlingUsedThisTurn ? '(已用)' : ''}`,
+          onClick: () => toast(syn.canCastle ? '王与车处于同一 2×3 范围：选中王或车点击蓝色框免费换位' : '需王与车处于同一 2×3（横3竖2）范围且均未移动')
+        },
+        {
+          show: syn.knightCount >= 1,
+          active: syn.twoKnightsActive,
+          label: `♞ 双马绊马坑 (${syn.knightCount}/2)`,
+          onClick: toggleSnareMode
+        },
+        {
+          show: syn.bishopCount >= 1,
+          active: syn.twoBishopsActive,
+          label: `♝ 双象斜线庇护 (${syn.bishopCount}/2)`,
+          onClick: () => toast(syn.twoBishopsActive ? '双象斜线交汇已激活（每回合抵消1次致命攻击）' : '需场上凑齐 2 枚【象】触发斜线庇护')
+        },
+        {
+          show: syn.queenCount >= 1,
+          active: syn.queenRelayActive,
+          label: `♛ 王翼调度 (${syn.queenCount}/1)`,
+          onClick: toggleQueenRelay
+        },
+        {
+          show: syn.xqCount >= 1,
+          active: syn.xiangqiSynergy,
+          label: `🧨 三象棋·炮垒 (${syn.xqCount}/3)`,
+          onClick: () => toast(syn.xiangqiSynergy ? '三象棋炮垒激活：回合结算定身同排/同列首个敌棋' : '需场上同时拥有 3 枚中国象棋单位')
+        }
+      ];
+
+      for (const item of items) {
+        if (!item.show) continue;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = item.active
+          ? 'px-3 py-2 rounded-xl bg-cyan-400/20 hover:bg-cyan-400/30 border border-cyan-300 text-cyan-200 font-bold text-xs shadow transition cursor-pointer'
+          : 'px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-800 text-slate-500 font-semibold text-xs transition cursor-pointer';
+        btn.textContent = item.label;
+        btn.addEventListener('click', item.onClick);
+        el.dynamicSynergyBar.appendChild(btn);
+      }
+    }
+
+    function renderBoard() {
+      const size = getBoardSize();
+      el.boardGrid.style.gridTemplateColumns = `repeat(${size}, minmax(0, 1fr))`;
+
+      const selectedPiece = state.playerPieces.find(p => p.uid === state.selectedPieceId);
+      const isRelayMove = selectedPiece && state.subMode === 'relay_move' && state.relayTargetPieceId === selectedPiece.uid;
+      const validMoves = (selectedPiece && !selectedPiece.movedThisTurn && state.phase === 'combat' && state.ap > 0)
+        ? getPieceMoves(selectedPiece, isRelayMove)
+        : [];
+      const moveMap = new Map(validMoves.map(m => [`${m.r},${m.c}`, m]));
+      const bishopDiagonals = getBishopDiagonalSet();
+      const threatenedAllyCells = getThreatenedAllyCells();
+      const syn = getSynergyStatus();
+
+      el.boardGrid.innerHTML = '';
+
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          const cell = document.createElement('div');
+          const light = (r + c) % 2 === 0;
+          cell.className = `board-cell ${light ? 'light-sq' : 'dark-sq'}`;
+
+          const key = `${r},${c}`;
+          if (state.chuHeHanJieActive && r === Math.floor(size / 2) - 1) {
+            cell.classList.add('field-aegis-rank');
+          }
+          const tTile = getTerrainAt(r, c);
+          if (tTile) {
+            if (tTile.kind === 'portal') cell.classList.add('field-crosshair');
+            if (tTile.kind === 'sanctuary') cell.classList.add('field-aegis-rank');
+            if (tTile.kind === 'quicksand' || tTile.kind === 'spike') cell.classList.add('field-quicksand');
+          }
+          if (state.snares.some(s => s.r === r && s.c === c)) {
+            cell.classList.add('snare-trap');
+          }
+
+          cell.addEventListener('dragover', (ev) => {
+            if (state.phase === 'combat' && state.selectedCardId) ev.preventDefault();
+          });
+          cell.addEventListener('drop', (ev) => {
+            ev.preventDefault();
+            const cid = ev.dataTransfer.getData('text/plain') || state.selectedCardId;
+            if (cid) applyCardToBoardCell(cid, r, c, ev);
+          });
+
+          const pPiece = getPlayerAt(r, c);
+          const ePiece = getEnemyAt(r, c);
+          const moveObj = moveMap.get(key);
+
+          if (pPiece && threatenedAllyCells.has(key)) {
+            cell.classList.add('threatened-ally-cell');
+          }
+
+          let isCastleTarget = false;
+          if (selectedPiece && syn.canCastle && !state.castlingUsedThisTurn && !selectedPiece.movedThisTurn && pPiece && !pPiece.movedThisTurn) {
+            if ((selectedPiece.type === 'king' && pPiece.type === 'rook') || (selectedPiece.type === 'rook' && pPiece.type === 'king')) {
+              if (Math.abs(selectedPiece.r - pPiece.r) <= 1 && Math.abs(selectedPiece.c - pPiece.c) <= 2) {
+                isCastleTarget = true;
+                cell.classList.add('castle-target');
+              }
+            }
+          }
+
+          if (moveObj) {
+            cell.classList.add(moveObj.capture ? 'valid-capture' : 'valid-move');
+          }
+
+          if (state.selectedBenchIdx !== null && r >= (isBossStage() ? 5 : 3) && !pPiece && !ePiece) {
+            cell.classList.add('deploy-target');
+          }
+
+          if (tTile) {
+            const tag = document.createElement('span');
+            tag.className = 'absolute bottom-0.5 right-1 text-[9px] font-mono-tech text-cyan-300 opacity-90 pointer-events-none';
+            tag.textContent = tTile.kind === 'portal' ? `门(${tTile.charges})` : (tTile.kind === 'sanctuary' ? '圣域' : (tTile.kind === 'spike' ? '刺' : '沙'));
+            cell.appendChild(tag);
+          }
+
+          if (pPiece) {
+            const pDiv = document.createElement('div');
+            const isProtected = syn.twoBishopsActive && bishopDiagonals.has(key);
+            pDiv.className = `piece-token piece-player ${pPiece.uid === state.selectedPieceId ? 'selected' : ''} ${isProtected ? 'protected-aegis' : ''}`;
+            pDiv.dataset.uid = pPiece.uid;
+            const badges = [];
+            if (pPiece.extraLives > 0) badges.push('♥');
+            if (pPiece.bonusRange > 0) badges.push('+2');
+            if (pPiece.canLeap) badges.push('跃');
+            if (pPiece.shockCapture) badges.push('震');
+            pDiv.innerHTML = `
+              <span class="text-base sm:text-xl leading-none">${PIECE_META[pPiece.type].glyph}</span>
+              <span class="font-mono-tech text-[9px] font-extrabold">${PIECE_META[pPiece.type].name}${pPiece.movedThisTurn ? '·已动' : ''}${badges.length ? '·' + badges.join('') : ''}</span>
+            `;
+            cell.appendChild(pDiv);
+          } else if (ePiece) {
+            const eDiv = document.createElement('div');
+            const isSpawn = state.spawnedEnemyIds.has(ePiece.uid);
+            const empLabel = ePiece.empoweredType ? `·拟${{ rook: '车', bishop: '象', knight: '马' }[ePiece.empoweredType]}` : '';
+            eDiv.className = `piece-token ${ePiece.type === 'boss_king' ? 'piece-boss' : 'piece-enemy'} ${isSpawn ? 'enemy-spawn-anim' : ''} ${ePiece.empoweredType ? 'ring-2 ring-amber-300' : ''}`;
+            eDiv.dataset.uid = ePiece.uid;
+            eDiv.innerHTML = `
+              <span class="text-base sm:text-xl leading-none">${ENEMY_META[ePiece.type].glyph}</span>
+              <span class="font-mono-tech text-[9px] font-bold">${ENEMY_META[ePiece.type].name}${empLabel}${ePiece.movedThisTurn ? '·已动' : ''}${ePiece.rootTurns > 0 ? '·定' : ''}</span>
+            `;
+            cell.appendChild(eDiv);
+          }
+
+          cell.addEventListener('click', (ev) => {
+            if (state.phase !== 'combat') return;
+
+            if (state.selectedCardId) {
+              applyCardToBoardCell(state.selectedCardId, r, c, ev);
+              return;
+            }
+            if (state.subMode === 'snare_place') {
+              placeSnareAt(r, c);
+              return;
+            }
+            if (state.selectedBenchIdx !== null && !pPiece && !ePiece) {
+              deployBenchPieceTo(r, c);
+              return;
+            }
+            if (isCastleTarget && pPiece) {
+              const rook = selectedPiece.type === 'rook' ? selectedPiece : pPiece;
+              performCastlingWithKing(rook);
+              return;
+            }
+            if (moveObj) {
+              moveSelectedPieceTo(r, c, ev);
+              return;
+            }
+            if (pPiece) {
+              if (state.subMode === 'relay_select') {
+                if (pPiece.type === 'queen') {
+                  toast('请选择非【后】的己方棋子进行借步调度');
+                  return;
+                }
+                state.relayTargetPieceId = pPiece.uid;
+                state.selectedPieceId = pPiece.uid;
+                state.subMode = 'relay_move';
+                sfx.select();
+                toast(`已赋予 ${PIECE_META[pPiece.type].name} 本回合【后】走法！`);
+                renderAll();
+                return;
+              }
+              state.selectedBenchIdx = null;
+              state.selectedPieceId = state.selectedPieceId === pPiece.uid ? null : pPiece.uid;
+              sfx.select();
+              renderAll();
+            }
+          });
+
+          el.boardGrid.appendChild(cell);
+        }
+      }
+
+      if (state.spawnedEnemyIds.size > 0) {
+        setTimeout(() => state.spawnedEnemyIds.clear(), 480);
+      }
+
+      if (state.pendingAnim) {
+        const anim = state.pendingAnim;
+        state.pendingAnim = null;
+        const token = el.boardGrid.querySelector(`[data-uid="${anim.uid}"]`);
+        if (token) {
+          const cellPx = token.parentElement.getBoundingClientRect().width || 56;
+          const dx = (anim.fromC - anim.toC) * (cellPx + 6);
+          const dy = (anim.fromR - anim.toR) * (cellPx + 6);
+          token.style.transition = 'none';
+          token.style.transform = `translate(${dx}px, ${dy}px)`;
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              token.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)';
+              token.style.transform = 'translate(0px, 0px)';
+            });
+          });
+        }
+      }
+    }
+
+    function renderBench() {
+      el.benchCountLabel.textContent = `${state.bench.length} 枚（无上限）`;
+      el.benchGuideLabel.textContent = isBossStage()
+        ? 'Boss 战布阵区（点击备战棋子后点第 6~9 行己方半场空位上阵）'
+        : '备战席（不限数量 · 点击备战棋子后点棋盘己方半场空位上阵）';
+      el.benchSlots.innerHTML = '';
+
+      const displaySlots = Math.max(4, state.bench.length + 1);
+      for (let i = 0; i < displaySlots; i++) {
+        const piece = state.bench[i];
+        const slot = document.createElement('div');
+        if (piece) {
+          const selected = state.selectedBenchIdx === i;
+          slot.className = `rounded-xl border ${selected ? 'border-[#dffe78] bg-[#dffe78]/15' : 'border-slate-700 bg-slate-900'} p-2 flex flex-col items-center justify-center cursor-pointer transition`;
+          slot.innerHTML = `
+            <span class="text-lg">${PIECE_META[piece.type].glyph}</span>
+            <span class="font-mono-tech text-[10px] font-bold text-slate-200">${PIECE_META[piece.type].name}</span>
+          `;
+          slot.addEventListener('click', () => {
+            if (state.phase !== 'combat') return;
+            state.selectedPieceId = null;
+            state.selectedCardId = null;
+            state.selectedBenchIdx = state.selectedBenchIdx === i ? null : i;
+            sfx.select();
+            renderAll();
+          });
+        } else {
+          slot.className = 'rounded-xl border border-dashed border-slate-800 bg-slate-950/50 flex items-center justify-center text-[10px] font-mono-tech text-slate-600';
+          slot.textContent = '空槽';
+        }
+        el.benchSlots.appendChild(slot);
+      }
+    }
+
+    function renderPassiveCards() {
+      el.passiveCountLabel.textContent = `${state.passiveCards.length} / ${MAX_PASSIVE_CARDS}`;
+      el.passiveCardHand.innerHTML = '';
+
+      for (let i = 0; i < MAX_PASSIVE_CARDS; i++) {
+        const pCard = state.passiveCards[i];
+        const box = document.createElement('div');
+        if (pCard) {
+          const needDestroyHint = Boolean(state.pendingPassiveCard);
+          box.className = `rounded-xl border ${needDestroyHint ? 'border-rose-400 bg-rose-950/40 animate-pulse' : 'border-purple-500/40 bg-slate-900/90'} p-2.5 flex flex-col justify-between gap-1.5`;
+          box.innerHTML = `
+            <div>
+              <div class="font-bold text-purple-200 text-xs">${pCard.name}</div>
+              <p class="text-[10px] text-slate-300 leading-snug mt-0.5">${pCard.desc}</p>
+            </div>
+            <button type="button" class="w-full py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/50 text-rose-200 font-mono-tech text-[10px] font-bold cursor-pointer">
+              销毁此被动
+            </button>
+          `;
+          box.querySelector('button').addEventListener('click', () => destroyPassiveCard(pCard.uid));
+        } else {
+          box.className = 'rounded-xl border border-dashed border-slate-800 bg-slate-950/40 flex items-center justify-center text-[10px] font-mono-tech text-slate-600 p-2';
+          box.textContent = '空被动槽';
+        }
+        el.passiveCardHand.appendChild(box);
+      }
+    }
+
+    function renderCards() {
+      el.cardCountLabel.textContent = `${state.ownedCards.length} / ${MAX_CARDS} 张`;
+      el.playerCardHand.innerHTML = '';
+
+      if (state.ownedCards.length === 0) {
+        el.playerCardHand.innerHTML = '<div class="col-span-full rounded-xl border border-dashed border-slate-800 p-4 text-center text-xs text-slate-500">暂无战术手牌，击杀敌军在商店购买</div>';
+        return;
+      }
+
+      for (const card of state.ownedCards) {
+        const isSelected = state.selectedCardId === card.uid;
+        const item = document.createElement('div');
+        item.draggable = true;
+        item.className = `rounded-xl border ${isSelected ? 'border-cyan-300 bg-cyan-500/20' : 'border-slate-700 bg-slate-900/90 hover:border-cyan-500/50'} p-2.5 space-y-1 cursor-grab transition`;
+        item.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-xs text-white">${card.name}</span>
+            <span class="font-mono-tech text-[10px] text-cyan-300">${card.tag}</span>
+          </div>
+          <p class="text-[11px] text-slate-300 leading-snug">${card.desc}</p>
+        `;
+        item.addEventListener('dragstart', (ev) => {
+          state.selectedCardId = card.uid;
+          ev.dataTransfer.setData('text/plain', card.uid);
+        });
+        item.addEventListener('click', () => {
+          if (state.phase !== 'combat') return;
+          state.selectedPieceId = null;
+          state.selectedBenchIdx = null;
+          state.portalPending = null;
+          state.selectedCardId = isSelected ? null : card.uid;
+          sfx.select();
+          renderAll();
+        });
+        el.playerCardHand.appendChild(item);
+      }
+    }
+
+    function renderGraveyard() {
+      if (state.graveyard.length === 0) {
+        el.graveyardList.innerHTML = '<span class="text-slate-500">暂无永久阵亡棋子</span>';
+        return;
+      }
+      el.graveyardList.innerHTML = state.graveyard.map(g =>
+        `<span class="px-2 py-0.5 rounded-lg bg-rose-950/70 border border-rose-500/35 text-rose-200 font-mono-tech text-[11px]">${g.glyph}${g.name}(第${g.round}关)</span>`
+      ).join('');
+    }
+
+    function renderAll() {
+      renderTopBar();
+      renderDynamicSynergyButtons();
+      renderBoard();
+      renderBench();
+      renderPassiveCards();
+      renderCards();
+      renderGraveyard();
+    }
+
+    function initGame() {
+      state.round = 1;
+      state.turn = 1;
+      state.gold = 7;
+      state.kills = 0;
+      state.ap = MAX_AP;
+      state.seq = 1;
+      state.rerollCount = 0;
+      state.phase = 'combat';
+      state.subMode = 'normal';
+      state.selectedPieceId = null;
+      state.selectedBenchIdx = null;
+      state.selectedCardId = null;
+      state.relayTargetPieceId = null;
+      state.portalPending = null;
+      state.pendingPassiveCard = null;
+      state.pendingAnim = null;
+      state.chuHeHanJieActive = false;
+      state.rookAssistUsedThisTurn = false;
+      state.bishopProtectUsedThisTurn = false;
+      state.castlingUsedThisTurn = false;
+      state.undoStack = [];
+      state.unlockedSets = ['western'];
+      state.passiveCards = [];
+      state.bench = [];
+      state.graveyard = [];
+      state.snares = [];
+      state.terrainTiles = [];
+      state.ownedCards = [
+        { ...UNIFIED_CARD_POOL.find(c => c.id === 'terrain_portal'), uid: `card_${state.seq++}` }
+      ];
+
+      state.playerPieces = [
+        makePlayerPiece('king', 5, 3),
+        makePlayerPiece('rook', 5, 0),
+        makePlayerPiece('knight', 5, 1),
+        makePlayerPiece('bishop', 5, 4),
+        makePlayerPiece('pawn', 4, 1),
+        makePlayerPiece('pawn', 4, 2),
+        makePlayerPiece('pawn', 4, 4)
+      ];
+
+      loadStageEnemies(1);
+      el.shopModal.classList.add('hidden');
+      el.shopModal.classList.remove('flex');
+      el.endModal.classList.add('hidden');
+      el.endModal.classList.remove('flex');
+      showStageBanner(1);
+      renderAll();
+    }
+
+    document.getElementById('endCombatTurnBtn').addEventListener('click', () => {
+      if (state.phase === 'combat') resolveEnemyTurn();
+    });
+
+    document.getElementById('openRulesBtn').addEventListener('click', () => {
+      el.rulesModal.classList.remove('hidden');
+      el.rulesModal.classList.add('flex');
+    });
+
+    document.getElementById('closeRulesBtn').addEventListener('click', () => {
+      el.rulesModal.classList.add('hidden');
+      el.rulesModal.classList.remove('flex');
+    });
+
+    document.getElementById('rerollShopBtn').addEventListener('click', () => {
+      const cost = getCurrentRerollCost();
+      if (state.gold < cost) {
+        toast(`刷新商店需要 ${cost} 魂`);
+        return;
+      }
+      state.gold -= cost;
+      state.rerollCount += 1;
+      rollShopOffers();
+      sfx.select();
+      renderShopModal();
+      renderTopBar();
+    });
+
+    document.getElementById('confirmNextRoundBtn').addEventListener('click', () => {
+      startNextStageFromShop();
+    });
+
+    document.getElementById('muteBtn').addEventListener('click', (ev) => {
+      sfx.muted = !sfx.muted;
+      ev.currentTarget.textContent = sfx.muted ? '🔇 静音中' : '🔊 音效开';
+    });
+
+    document.getElementById('restartBtn').addEventListener('click', () => {
+      initGame();
+      toast('残局已重置');
+    });
+
+    document.getElementById('undoBtn').addEventListener('click', () => {
+      performUndo();
+    });
+
+    document.getElementById('skipStageBtn').addEventListener('click', () => {
+      if (state.phase === 'animating') {
+        toast('动画播放中，请稍后再跳关');
+        return;
+      }
+      if (state.phase === 'ended') {
+        toast('当前对局已结束，请点击重开');
+        return;
+      }
+      if (state.phase === 'shop') {
+        startNextStageFromShop();
+        toast(`已跳过整备商店，进入第 ${state.round} 关（测试功能）`);
+        return;
+      }
+      if (state.round >= MAX_ROUNDS) {
+        state.enemies = [];
+        endGame(true, '你通过测试跳关功能完成了第 5 关 Boss 战 Demo！');
+        return;
+      }
+      snapshotForUndo();
+      state.enemies = [];
+      const reward = 4 + state.round;
+      state.gold += reward;
+      state.phase = 'shop';
+      state.selectedPieceId = null;
+      state.selectedBenchIdx = null;
+      state.selectedCardId = null;
+      state.portalPending = null;
+      openShopModal(reward);
+      toast(`已跳过第 ${state.round} 关战斗并进入商店（测试功能）`);
+    });
+
+    document.getElementById('playAgainBtn').addEventListener('click', () => {
+      initGame();
+    });
+
+    document.getElementById('startGameBtn').addEventListener('click', () => {
+      sfx.select();
+      enterGameFromMenu();
+    });
+
+    document.getElementById('backToMenuBtn').addEventListener('click', () => {
+      sfx.select();
+      returnToMainMenu();
+    });
+
+    document.getElementById('openSettingsBtn').addEventListener('click', () => {
+      sfx.select();
+      document.getElementById('settingsModal').classList.remove('hidden');
+      document.getElementById('settingsModal').classList.add('flex');
+    });
+
+    document.getElementById('closeSettingsBtn').addEventListener('click', () => {
+      document.getElementById('settingsModal').classList.add('hidden');
+      document.getElementById('settingsModal').classList.remove('flex');
+    });
+
+    document.getElementById('openCreditsBtn').addEventListener('click', () => {
+      sfx.select();
+      document.getElementById('creditsModal').classList.remove('hidden');
+      document.getElementById('creditsModal').classList.add('flex');
+    });
+
+    document.getElementById('closeCreditsBtn').addEventListener('click', () => {
+      document.getElementById('creditsModal').classList.add('hidden');
+      document.getElementById('creditsModal').classList.remove('flex');
+    });
+
+    document.getElementById('languageSelect').addEventListener('change', (ev) => {
+      applyLanguage(ev.target.value);
+    });
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', () => {
+        applyLanguage(state.lang);
+      });
+    } else {
+      applyLanguage(state.lang);
+    }
+  </script>
+</body>
+</html>
